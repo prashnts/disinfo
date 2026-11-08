@@ -5,6 +5,7 @@ import zlib
 import base64
 import json
 import asyncio
+import logging
 import threading
 
 from collections import defaultdict, deque
@@ -414,6 +415,13 @@ async def websocket_endpoint(websocket: WebSocket, screen: str, since: int | Non
             new, seen = acts_after(screen, seen)
             await websocket.send_text(json.dumps({**payload, 'acts': new, 'acts_id': seen}))
 
+# uvicorn's log with the time: a client stalled, when.
+log = logging.getLogger('uvicorn.error')
+for h in log.handlers + logging.getLogger('uvicorn').handlers:
+    h.setFormatter(logging.Formatter('%(asctime)s %(levelname)s %(message)s'))
+slow_send_s = 1
+
+
 @app.websocket('/ws2/{screen}')
 async def websocket_v2(websocket: WebSocket, screen: str, fmt: str = 'rgbz', since: int | None = None):
     '''Pushes the newest frame as it changes: a slow client skips frames, never acts (sent first, since: as in /ws).
@@ -440,25 +448,31 @@ async def websocket_v2(websocket: WebSocket, screen: str, fmt: str = 'rgbz', sin
             if msg.get('telemetry') and msg.get('_node'):    # an ESP display's sensors: Home Assistant's too
                 asyncio.create_task(asyncio.to_thread(ha_states.publish, msg['_node'], json.loads(msg['telemetry'])))
 
+    async def timed(what: str, data: str | bytes):
+        t = time.monotonic()
+        await (websocket.send_bytes if isinstance(data, bytes) else websocket.send_text)(data)
+        if (dt := time.monotonic() - t) > slow_send_s:
+            log.warning(f'/ws2/{screen} {fmt} {websocket.client.host}: {what} ({len(data)} B) took {dt:.1f} s')
+
     async def send():
         nonlocal sent, seen
         last, told = time.monotonic(), None
-        await websocket.send_text(json.dumps({'time': time.time()}))     # displays without NTP (over USB) set their clock
+        await timed('time', json.dumps({'time': time.time()}))     # displays without NTP (over USB) set their clock
         while True:
             # After each send, look again: what came during it woke no one.
             s = screens.get(screen)
             new, upto = acts_after(screen, seen)
             if awake.get(screen, True) != told:
                 told = awake.get(screen, True)
-                await websocket.send_text(json.dumps({'display': {'on': told}}))
+                await timed('display', json.dumps({'display': {'on': told}}))
             elif new:
-                await websocket.send_text(json.dumps({'acts': new, 'acts_id': upto}))
+                await timed('acts', json.dumps({'acts': new, 'acts_id': upto}))
                 seen, last = upto, time.monotonic()
             elif s and s.seq != sent:
-                await websocket.send_bytes(await asyncio.to_thread(s.message, sent, encoding))
+                await timed('frame', await asyncio.to_thread(s.message, sent, encoding))
                 sent, last = s.seq, time.monotonic()
             elif time.monotonic() - last > 2:
-                await websocket.send_text(json.dumps({'alive': sent}))
+                await timed('alive', json.dumps({'alive': sent}))
                 last = time.monotonic()
             else:
                 await changed(screen, 1)
