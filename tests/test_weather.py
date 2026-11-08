@@ -39,7 +39,7 @@ def test_home_air():
     h = st.home_air(s, m, {}, T0)
     assert 12.8 < h['t'][0] < 13.2 and h['t'][1] < 1 and h['pmer'][0] == pytest.approx(1016.9)
     assert h['dir'] == 190 and h['gust'][0] == pytest.approx(10.3) and h['deck'][0] == 1 and h['ceiling'] == 122
-    assert h['wx'] == ['-DZ'] and h['eiffel'] > 0 and m['LFPO']['vis'] == 10000 and h['vis'][0] == 10000
+    assert h['wx'] == ['-DZ'] and h['eiffel'] > 0 and m['LFPO']['vis'] == 10000 and h['vis'] is None
     # No stations: the barometers indoors for the pressure.
     assert st.home_air({}, {}, {'b': 1010.0}, T0)['pmer'][0] == 1010
     assert st.tendency([[T0 - 3 * 3600, 0, 0, 1012.0]], 1009.0, T0) == -3

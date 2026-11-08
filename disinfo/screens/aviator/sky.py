@@ -63,10 +63,14 @@ stone_color = (0.27, 0.258, 0.24)
 iron_color = (0.17, 0.14, 0.11)
 aerial = (0.5, 0.38, 0.26, 0.13, 0.03)          # as hazy as usual; the sky state's haze takes it up to:
 aerial_max = 0.92
-# The fog by how far (Koschmieder: 2% contrast left at the visibility), never all of it: the shapes stay.
-fog_k, fog_max, fog_from = 3.912, 0.86, 20000      # fog_from m: clearer than that, none
+# The haze or the fog by how far (Koschmieder: 2% contrast left at the visibility), never all of it: the shapes
+# stay. With the visibility known it does the aerial's work (that much of it left for the stone's tint).
+fog_k, fog_max, fog_from = 3.912, 0.86, 80000      # fog_from m: clearer than that, none
 fog_night = (0.1, 0.08, 0.065)      # lit by the streetlights; by day the horizon a little darker:
 fog_day = 0.88
+aerial_veiled = 0.35
+smog_color, smog_k = (0.56, 0.5, 0.41), 0.5        # the particles' brown, at most this much of the haze's colour
+glare_color, glare_deg = (0.97, 0.9, 0.76), 35     # the haze lit toward the sun (forward scattering), how wide
 hills_m = 15000
 # The trees by the day of the year: bare (see-through), the new leaves, summer, autumn. (day, rgb, how dense)
 leaves = ((0, (0.16, 0.15, 0.14), 0.5), (80, (0.16, 0.15, 0.14), 0.5), (125, (0.16, 0.22, 0.11), 0.95),
@@ -311,14 +315,16 @@ def mix(a: tuple, b: tuple, k: float) -> tuple:
 def real_roofs(ctx: cairo.Context, sk: skyline.Skyline, yaw: float, fov: float, w: int, h: int, to_y,
                sunlight: tuple[float, float] | None = None, rim: tuple = rim_color, daylit: tuple[float, float] | None = None,
                night: float = 0, day: float = 0, haze: tuple = hill_color, lean: float = 0, hazy: float = 0.2,
-               today: tuple | None = None, dz: float = 0, now: float | None = None, vis: float | None = None) -> np.ndarray:
+               today: tuple | None = None, dz: float = 0, now: float | None = None, vis: float | None = None,
+               smog: float = 0) -> np.ndarray:
     '''The roofline from the window (skyline.py), a pixel's column at a time: the hills, then the roofs far to near,
     each band's trees in front of its roofs. Paris' stone by day, hazier the farther; the eye leaned lean m to the
     right, the nearer slide the more. Lit the same as the drawn one: the sun on the facades, the sunset on the tops
     facing it, a window sending back a low sun behind us. At night the windows light up here and there, each in its
     place, on and off over the evening: window-shaped once they're big enough. dz m: the eye moved up (down under 0),
     each band as much higher as it's near (the same occlusion); the landmarks and the cranes stand out a little.
-    vis m: a fog veils each band as far as it is. The rows drawn, for the beacons over them.'''
+    vis m: the haze or the fog veils each band as far as it is, browner with the smog (0..1), lit toward the sun.
+    The rows drawn, for the beacons over them.'''
     ctx.set_antialias(cairo.ANTIALIAS_NONE)
     step, nb = fov / w, len(band_m)
     eye_m, sk = sk.eye[2], sk.lifted(dz)
@@ -362,19 +368,24 @@ def real_roofs(ctx: cairo.Context, sk: skyline.Skyline, yaw: float, fov: float, 
     today = today or (t.tm_yday, t.tm_hour, t.tm_min)
     leaf, dense = season(today[0])
     # The haze between: the sky state's (the visibility, the fog), the farther the more.
-    aer = [min(a * (0.7 + 1.5 * hazy), aerial_max) for a in aerial]
+    aer = [min(a * (0.7 + 1.5 * hazy), aerial_max) * (aerial_veiled if vis else 1) for a in aerial]
     sb = sunlight[0] if sunlight else daylit[0] if daylit else 0
     now = time.time() if now is None else now
     to_x = lambda b: w / 2 + wrap(b - yaw) / fov * w
     to_px = lambda b, e: (to_x(b), float(to_y(np.array([e]))[0]))
     fogged = lambda d: fog_max * (1 - math.exp(-fog_k * d / vis)) if vis else 0
-    fog = mix(fog_night, (fog_day * c for c in haze), day)
+    fog = mix(fog_night, mix((fog_day * c for c in haze), smog_color, smog_k * smog), day)
+    sun_b, sun_s = daylit if daylit else (0, 0)
 
     def veil(far: float, near: float):
-        # What's drawn so far (as far as far m) into the fog between it and near m.
+        # What's drawn so far (as far as far m) into the haze between it and near m: brighter toward the sun.
         if (a := 1 - (1 - fogged(far)) / (1 - fogged(near))) > 0.01:
             ctx.set_operator(cairo.OPERATOR_ATOP)
-            ctx.set_source_rgba(*fog, a)
+            g = cairo.LinearGradient(0, 0, w, 0)
+            for i in range(13):
+                f = sun_s * math.exp(-abs(wrap(yaw - fov / 2 + fov * i / 12 - sun_b)) / glare_deg)
+                g.add_color_stop_rgba(i / 12, *mix(fog, glare_color, 0.45 * f), min(a * (1 + 0.5 * f), 1))
+            ctx.set_source(g)
             ctx.paint()
             ctx.set_operator(cairo.OPERATOR_OVER)
 
@@ -1497,7 +1508,7 @@ def view_from(fs: FrameState, clear: tuple | None = None, place: tuple | None = 
         tick = 1 if moving else 60
         args = (yaw, fov, w, h, to_y, *lit_q, round(night, 2), round(float(np.clip((se + 3) / 10, 0, 1)) * (1 - 0.3 * lk.cloud), 2),
                 r2(lk.horizon), lean, round(lk.haze, 2), clock, dz, now // tick * tick,
-                float(f'{seen.vis:.2g}') if seen.vis and seen.vis < fog_from else None)
+                float(f'{seen.vis:.2g}') if seen.vis and seen.vis < fog_from else None, round(seen.smog, 1))
         key = (id(sk), hz, top, dip, *args[:4], *args[5:])
         if (hit := _roofs.get((fs.config.name, sk.place))) is None or hit[0] != key:
             layer = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)

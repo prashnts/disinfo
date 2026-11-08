@@ -27,6 +27,7 @@ LOG_KEY = 'di.daylight.log'         # a JSON row a minute, newest first: [t, lux
 ENV_KEY = 'di.daylight.env'
 SKY_KEY = 'di.weather.sky'
 SKY_URL = 'https://api.open-meteo.com/v1/meteofrance'
+AQ_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality'
 log_days = 14
 az_step = 5             # degrees: the envelope's bins
 min_alt = 3             # the sun under this: no daylight reading
@@ -61,10 +62,23 @@ def fetch_sky() -> dict:
     return {'at': time.time(), **{k: c[k] for k in ('cloud_cover', 'cloud_cover_low', 'cloud_cover_mid', 'cloud_cover_high',
                                                      'shortwave_radiation', 'direct_radiation')}, 'hours': j['hourly']}
 
+def fetch_aq() -> dict:
+    '''The air's particles at home (CAMS Europe, µg/m³) and its index.'''
+    r = requests.get(AQ_URL, timeout=30, params={'latitude': home[0], 'longitude': home[1], 'domains': 'cams_europe',
+                                                 'current': 'pm2_5,pm10,european_aqi', 'timeformat': 'unixtime'})
+    r.raise_for_status()
+    c = r.json()['current']
+    return {'at': c['time'], 'pm25': c['pm2_5'], 'pm10': c['pm10'], 'aqi': c['european_aqi']}
+
 def sky_task():
     from disinfo.xbus import put
     try:
-        put(SKY_KEY, json.dumps(fetch_sky()), ex=3 * 3600)
+        doc = fetch_sky()
+        try:
+            doc['aq'] = fetch_aq()
+        except Exception as e:
+            print(f'daylight aq: {e!r}')
+        put(SKY_KEY, json.dumps(doc), ex=3 * 3600)
         return True
     except Exception as e:
         print(f'daylight sky: {e!r}')

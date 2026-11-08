@@ -78,7 +78,7 @@ def home_air(st: dict, mt: dict, indoor: dict, now: float, old: float = 1800) ->
     # Fog is patchy: the stations' and the airports' visibility (m) in log, the city's first; [m, sigma in log].
     mf = [m for m in mt.values() if now - m['at'] < 5400]
     vis = mean([(math.log(s['vis']), sig(i, 0.5)) for i, s in fresh.items() if s.get('vis')] +
-               [(math.log(m['vis']), metar_sigma) for m in mf if m.get('vis')])
+               [(math.log(m['vis']), metar_sigma) for m in mf if m.get('vis') and m['vis'] < 10000])     # 10+: at least
     out['vis'] = [round(math.exp(vis[0])), round(vis[1], 2)] if vis else None
     pm = [(s['pmer'], 0.3) for s in fresh.values() if s.get('pmer') is not None]
     out['pmer'] = mean(pm or [(v, 0.4) for v in indoor.values()])

@@ -12,7 +12,7 @@ than meeting halfway. Each quantity is {v, conf (0..1), by {source: value}}.
 di.sky: {at, time {sun {alt, az, phase, rise, set}, moon {alt, az, phase}}, sky {cover, deck (low and mid: what hides
 the sky), high (cirrus), sun (the direct sun out), dark, brightness, broken, warmth, haze, vis (m), shutter}, precip {rate mm/h,
 snow (its share), near mm/h (8-18 km), next {begin, end, mm, p}}, air {temp, dew, rh, feels, pressure, wind, gust, dir,
-tendency (hPa in 3 h), vis, ceiling, wx, freezing_m, profile, lapse, inversion, jet, wind_low, wind_high, contrails
+tendency (hPa in 3 h), vis, pm25, pm10 (µg/m³), aqi, ceiling, wx, freezing_m, profile, lapse, inversion, jet, wind_low, wind_high, contrails
 {form_m, persist}, model_bias}, alerts [{phenomenon, color, begin, end}], trend {hours [[t, cover, mm, temp, sun]], seen
 [[t, cover, deck, sun, dark, mm]]}, forecast {at, hours [[t, temp, dew, wind, gust, pressure, mm, rain_p, cloud,
 spread]], today {high, low}}, sources {name: age s or None}}.
@@ -41,6 +41,7 @@ rain_home_mm = 6            # mm/h that is a downpour (the HA state's rain, as a
 snow_c = (0, 2)             # °C at home: snow under the first, rain over the second
 snow_m = (250, 900)         # the freezing level over the ground: snow under the first, rain over the second
 fog_m = 800                 # m seen in HA's fog
+rayleigh = 13               # Mm⁻¹: the air's own extinction, the particles' on top (fine 4 m²/g, growing wet; coarse 0.6)
 rain_p = 0.4                # the models' share that wets an hour for it to be a wet one
 
 # HA weather state -> (cloud 0..1, haze 0..1, darker, rain or snow 0..1, the snow's share 0..1)
@@ -54,12 +55,12 @@ conditions = {
 quantities = {
     'cover': ('unit', 0.2), 'deck': ('unit', 0.2), 'high': ('unit', 0.2), 'sun': ('unit', 0.2), 'dark': ('unit', 0.2),
     'brightness': ('unit', 0.2), 'broken': ('unit', 0.2), 'warmth': ('lin', 0.2), 'haze': ('unit', 0.2),
-    'rate': ('mm', 0.3), 'vis': ('mm', 0.5), 'snow': ('unit', 0.2), 'temp': ('lin', 1.5), 'freezing_m': ('lin', 250),
+    'rate': ('mm', 0.3), 'vis': ('mm', 0.5), 'pm25': ('lin', 5), 'pm10': ('lin', 8), 'snow': ('unit', 0.2), 'temp': ('lin', 1.5), 'freezing_m': ('lin', 250),
     'dew': ('lin', 1.5), 'pressure': ('lin', 1.5), 'wind': ('lin', 1.5), 'gust': ('lin', 3),
 }
 # source -> s after which its sigma has doubled; past 3x it's dropped.
 stale = {'model': 3 * 3600, 'light': 600, 'sat': 1800, 'ha': 1800, 'radar': 900, 'planes': 1800, 'stations': 1200,
-         'blend': 3 * 3600, 'prior': 1e9}
+         'blend': 3 * 3600, 'cams': 3 * 3600, 'prior': 1e9}
 stale_other = 900
 
 
@@ -138,6 +139,13 @@ def model_obs(sky: dict | None, now: float, alt: float):
                 q['freezing_m'] = a0 + (a1 - a0) * t0 / (t0 - t1), 300
                 break
     return sky['at'], q, lv
+
+def cams_obs(sky: dict | None):
+    # The particles in the air (CAMS, a model: wrong by a third often), for the haze.
+    if not sky or not (aq := sky.get('aq')):
+        return None
+    q = {k: (aq[k], 0.4 * aq[k] + 3) for k in ('pm25', 'pm10') if aq.get(k) is not None}
+    return aq['at'], q, {'aqi': aq.get('aqi')}
 
 def light_obs(d: dict | None):
     # The window's light: the cloud and the sun when the sun's in its view; behind it, only how dark it is.
@@ -392,6 +400,12 @@ def state(now: float, sources: dict, al: list = (), fc: dict | None = None) -> d
         # The air near its dew point (measured, the models' is no help): a mist, FSL's rule of thumb in km.
         rh = min(100 * magnus(td) / magnus(t), 100)
         obs.setdefault('vis', []).append(('dew', min(17378 * max(t - td, 0.05) / rh ** 1.75, 30) * 1000, 0.8, 0))
+        if f.get('pm25'):
+            # The haze of the particles, the wetter the thicker (Koschmieder: 3.912 over the extinction).
+            pm = f['pm25']['v']
+            coarse = max((f.get('pm10') or {}).get('v', pm) - pm, 0)
+            ext = rayleigh + 4 * min((1 - min(rh, 97) / 100) ** -0.5, 4) * pm + 0.6 * coarse
+            obs['vis'].append(('aerosol', 3.912e6 / ext, 0.7, 0))
     f['vis'] = fuse(obs.get('vis', []), *quantities['vis'])
     if f['vis'] and f['vis']['v'] < 10000:
         # The mist or the fog, whoever saw it.
@@ -414,6 +428,7 @@ def state(now: float, sources: dict, al: list = (), fc: dict | None = None) -> d
     out['sky']['shutter'] = bool(notes('light').get('shutter'))
     if f['vis']:
         out['air']['vis'] = round(f['vis']['v'])
+    out['air'] |= {'pm25': f.get('pm25'), 'pm10': f.get('pm10'), 'aqi': notes('cams').get('aqi')}
     if alt < daylight.min_alt:
         out['sky']['sun'] = None
     return out
@@ -431,7 +446,7 @@ def gather(db, now: float) -> tuple[dict, dict | None]:
     if m := safe(model_obs, sky, now, alt):
         sources['model'] = m[0], m[1], {'levels': m[2]}
     from disinfo.screens.weather import forecast, stations
-    for name, r in (('light', safe(light_obs, json.loads(db.get(daylight.KEY) or 'null'))), ('sat', safe(sat_obs)),
+    for name, r in (('light', safe(light_obs, json.loads(db.get(daylight.KEY) or 'null'))), ('sat', safe(sat_obs)), ('cams', safe(cams_obs, sky)),
                     ('ha', safe(ha_obs, now)), ('radar', safe(radar_obs)), ('planes', safe(planes_obs, now)),
                     ('stations', safe(stations_obs, json.loads(db.get(stations.KEY) or 'null'), now)),
                     ('blend', safe(blend_obs, json.loads(db.get(forecast.KEY) or 'null'), now))):
