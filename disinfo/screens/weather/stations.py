@@ -4,7 +4,7 @@ The air at home comes out of them, the city's stations first. The barometers ind
 they're calibrated on the stations and stand in when those are missing.
 
 di.weather.obs: {at, stations {id: {name, at, t, td, rh, dir, ms, rr (mm/h), vis (m), p, pmer (hPa)}}, metar {icao: {at,
-clouds [[cover 0..1, base m]], gust, wx, vis}}, indoor {entity: pmer}, home {t, td, pmer, ms, dir, gust, rr, vis, deck,
+clouds [[cover 0..1, base m]], gust, wx, vis}}, indoor {entity: pmer}, home {t, td, pmer, ms, dir, gust, rr, vis [m, sigma in log], deck,
 ceiling, wx, tendency (hPa in 3 h), eiffel (°C over the ground's)}}
 '''
 import json
@@ -28,6 +28,7 @@ stations = {
 }
 eiffel = '75107005'                 # 330 m over the ground: the air above the city's
 metars = ('LFPB', 'LFPO', 'LFPG')
+metar_sigma = 1.3                   # the airports' visibility as home's, in log
 cover_of = {'FEW': 0.2, 'SCT': 0.45, 'BKN': 0.75, 'OVC': 1.0, 'OVX': 1.0, 'VV': 1.0}
 ft = 0.3048
 
@@ -74,15 +75,16 @@ def home_air(st: dict, mt: dict, indoor: dict, now: float, old: float = 1800) ->
     sig = lambda i, base: stations[i][1] / 0.6 * base
     at = lambda k, base: mean([(s[k], sig(i, base)) for i, s in fresh.items() if s.get(k) is not None])
     out = {'t': at('t', 0.6), 'td': at('td', 0.8), 'ms': at('ms', 1.0), 'rr': at('rr', 0.5)}
-    # Fog is local: the nearest that sees (the city's first).
-    vis = next((s['vis'] for i, s in sorted(fresh.items(), key=lambda x: stations[x[0]][1]) if s.get('vis') is not None), None)
-    out['vis'] = (vis, 500) if vis is not None else None
+    # Fog is patchy: the stations' and the airports' visibility (m) in log, the city's first; [m, sigma in log].
+    mf = [m for m in mt.values() if now - m['at'] < 5400]
+    vis = mean([(math.log(s['vis']), sig(i, 0.5)) for i, s in fresh.items() if s.get('vis')] +
+               [(math.log(m['vis']), metar_sigma) for m in mf if m.get('vis')])
+    out['vis'] = [round(math.exp(vis[0])), round(vis[1], 2)] if vis else None
     pm = [(s['pmer'], 0.3) for s in fresh.values() if s.get('pmer') is not None]
     out['pmer'] = mean(pm or [(v, 0.4) for v in indoor.values()])
     dirs = [(s['dir'], s['ms']) for s in fresh.values() if s.get('dir') is not None and s.get('ms')]
     out['dir'] = round(math.degrees(math.atan2(sum(m * math.sin(math.radians(d)) for d, m in dirs),
                                                sum(m * math.cos(math.radians(d)) for d, m in dirs))) % 360) if dirs else None
-    mf = [m for m in mt.values() if now - m['at'] < 5400]
     gusts = [m['gust'] for m in mf if m['gust']]
     out['gust'] = (max(gusts), 2.0) if gusts else None
     if mf:

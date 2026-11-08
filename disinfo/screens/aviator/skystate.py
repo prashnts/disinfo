@@ -10,7 +10,7 @@ is the start, each observation pulls by 1/sigma², an old one less, and sources 
 than meeting halfway. Each quantity is {v, conf (0..1), by {source: value}}.
 
 di.sky: {at, time {sun {alt, az, phase, rise, set}, moon {alt, az, phase}}, sky {cover, deck (low and mid: what hides
-the sky), high (cirrus), sun (the direct sun out), dark, brightness, broken, warmth, haze, shutter}, precip {rate mm/h,
+the sky), high (cirrus), sun (the direct sun out), dark, brightness, broken, warmth, haze, vis (m), shutter}, precip {rate mm/h,
 snow (its share), near mm/h (8-18 km), next {begin, end, mm, p}}, air {temp, dew, rh, feels, pressure, wind, gust, dir,
 tendency (hPa in 3 h), vis, ceiling, wx, freezing_m, profile, lapse, inversion, jet, wind_low, wind_high, contrails
 {form_m, persist}, model_bias}, alerts [{phenomenon, color, begin, end}], trend {hours [[t, cover, mm, temp, sun]], seen
@@ -40,6 +40,7 @@ home_ground = 47            # m above the sea
 rain_home_mm = 6            # mm/h that is a downpour (the HA state's rain, as a rate)
 snow_c = (0, 2)             # °C at home: snow under the first, rain over the second
 snow_m = (250, 900)         # the freezing level over the ground: snow under the first, rain over the second
+fog_m = 800                 # m seen in HA's fog
 rain_p = 0.4                # the models' share that wets an hour for it to be a wet one
 
 # HA weather state -> (cloud 0..1, haze 0..1, darker, rain or snow 0..1, the snow's share 0..1)
@@ -53,7 +54,7 @@ conditions = {
 quantities = {
     'cover': ('unit', 0.2), 'deck': ('unit', 0.2), 'high': ('unit', 0.2), 'sun': ('unit', 0.2), 'dark': ('unit', 0.2),
     'brightness': ('unit', 0.2), 'broken': ('unit', 0.2), 'warmth': ('lin', 0.2), 'haze': ('unit', 0.2),
-    'rate': ('mm', 0.3), 'snow': ('unit', 0.2), 'temp': ('lin', 1.5), 'freezing_m': ('lin', 250),
+    'rate': ('mm', 0.3), 'vis': ('mm', 0.5), 'snow': ('unit', 0.2), 'temp': ('lin', 1.5), 'freezing_m': ('lin', 250),
     'dew': ('lin', 1.5), 'pressure': ('lin', 1.5), 'wind': ('lin', 1.5), 'gust': ('lin', 3),
 }
 # source -> s after which its sigma has doubled; past 3x it's dropped.
@@ -174,6 +175,8 @@ def ha_obs(now: float):
     q = {'cover': (c[0], 0.35), 'haze': (c[1], 0.3), 'dark': (c[2], 0.35), 'rate': (c[3] * rain_home_mm, 0.6)}
     if c[3] > 0:
         q['snow'] = c[4], 0.2
+    if e.state == 'fog':
+        q['vis'] = fog_m, 0.8
     try:
         q['temp'] = float((e.attributes or {})['temperature']), 1.5      # met.no's model, not a measure
     except (KeyError, TypeError, ValueError):
@@ -209,9 +212,9 @@ def stations_obs(d: dict | None, now: float):
     elif any(k in wx for k in ('RA', 'DZ')):
         q['snow'] = 0.0, 0.3
     vis = h['vis'][0] if h.get('vis') else None
-    if vis is not None and vis < 5000:
-        q['haze'] = float(np.clip(1.2 - vis / 5000, 0.3, 1)), 0.2
-    elif h.get('eiffel') is not None and h['eiffel'] > 0:       # warmer up the tower than down: an inversion
+    if vis is not None:
+        q['vis'] = tuple(h['vis'])
+    if (vis is None or vis >= 5000) and h.get('eiffel') is not None and h['eiffel'] > 0:   # warmer up the tower than down: an inversion
         q['haze'] = min(0.3 + h['eiffel'] / 6, 0.9), 0.4
     return d['at'], q, {k: h.get(k) for k in ('dir', 'tendency', 'ceiling', 'wx', 'eiffel')} | {'vis': vis}
 
@@ -225,6 +228,8 @@ def blend_obs(d: dict | None, now: float):
     for name in ('temp', 'dew', 'pressure', 'wind', 'gust'):
         if (x := forecast.at(d, name, now)) is not None:
             q[name] = x, forecast.error(skill, 'blend', name if name in forecast.checked else 'temp', (now - d['at']) / 3600)[1]
+    if d.get('vis') and (x := forecast.at(d, 'vis', now)) is not None:
+        q['vis'] = x, 1.5       # the models that have it: fog on the right morning, rarely at the right hour
     return d['at'], q, {}
 
 def external_obs(now: float) -> dict:
@@ -381,13 +386,24 @@ def state(now: float, sources: dict, al: list = (), fc: dict | None = None) -> d
     obs.setdefault('haze', []).append(('prior', 0.2, 0.4, 0))
     f = {name: fuse(o, *quantities[name]) for name, o in obs.items() if name in quantities}
     f['snow'] = fuse(obs.get('snow', []) + snow_obs(f.get('temp'), f.get('freezing_m')), 'unit', 0.2)
+    met = sources['stations'][1] if 'stations' in sources else {}
+    t, td = (met[k][0] if k in met else f[k]['v'] if f.get(k) else None for k in ('temp', 'dew'))
+    if t is not None and td is not None:
+        # The air near its dew point (measured, the models' is no help): a mist, FSL's rule of thumb in km.
+        rh = min(100 * magnus(td) / magnus(t), 100)
+        obs.setdefault('vis', []).append(('dew', min(17378 * max(t - td, 0.05) / rh ** 1.75, 30) * 1000, 0.8, 0))
+    f['vis'] = fuse(obs.get('vis', []), *quantities['vis'])
+    if f['vis'] and f['vis']['v'] < 10000:
+        # The mist or the fog, whoever saw it.
+        obs['haze'].append(('vis', float(np.clip(1.1 - f['vis']['v'] / 10000, 0.3, 1)), 0.2, 0))
+        f['haze'] = fuse(obs['haze'], *quantities['haze'])
     notes = lambda src: sources[src][2] if src in sources else {}
     mb, me, phase = astro.moon_at(now, home[0], home[1])
     out = {
         'at': now,
         'time': {'sun': {'alt': round(alt, 1), 'az': round(az, 1), 'phase': sun_phase(alt), **sun_times(now)},
                  'moon': {'alt': round(me, 1), 'az': round(mb, 1), 'phase': round(phase, 3)}},
-        'sky': {k: f.get(k) for k in ('cover', 'deck', 'high', 'sun', 'dark', 'brightness', 'broken', 'warmth', 'haze')},
+        'sky': {k: f.get(k) for k in ('cover', 'deck', 'high', 'sun', 'dark', 'brightness', 'broken', 'warmth', 'haze', 'vis')},
         'precip': {'rate': f.get('rate'), 'snow': f.get('snow'), 'near': notes('radar').get('near'), 'next': next_rain(now, fc)},
         'air': {'temp': f.get('temp'), **surface(f, notes('stations')), 'freezing_m': f.get('freezing_m'),
                 **air(notes('model').get('levels', {}), notes('planes') or None)},
@@ -396,6 +412,8 @@ def state(now: float, sources: dict, al: list = (), fc: dict | None = None) -> d
                     for name in sorted({*stale, *sources} - {'prior'})},
     }
     out['sky']['shutter'] = bool(notes('light').get('shutter'))
+    if f['vis']:
+        out['air']['vis'] = round(f['vis']['v'])
     if alt < daylight.min_alt:
         out['sky']['sun'] = None
     return out

@@ -39,7 +39,7 @@ def test_home_air():
     h = st.home_air(s, m, {}, T0)
     assert 12.8 < h['t'][0] < 13.2 and h['t'][1] < 1 and h['pmer'][0] == pytest.approx(1016.9)
     assert h['dir'] == 190 and h['gust'][0] == pytest.approx(10.3) and h['deck'][0] == 1 and h['ceiling'] == 122
-    assert h['wx'] == ['-DZ'] and h['eiffel'] > 0 and m['LFPO']['vis'] == 10000 and h['vis'] is None
+    assert h['wx'] == ['-DZ'] and h['eiffel'] > 0 and m['LFPO']['vis'] == 10000 and h['vis'][0] == 10000
     # No stations: the barometers indoors for the pressure.
     assert st.home_air({}, {}, {'b': 1010.0}, T0)['pmer'][0] == 1010
     assert st.tendency([[T0 - 3 * 3600, 0, 0, 1012.0]], 1009.0, T0) == -3
@@ -80,11 +80,12 @@ def test_stations_in_sky(monkeypatch):
     home = st.home_air({'75114001': station(-1, td=-2, pmer=1020.0, ms=5, dir=0, vis=800)},
                        {'LFPO': st.parse_metar({'obsTime': T0, 'clouds': [], 'visib': 0.5, 'wxString': 'SN'})}, {}, T0)
     at, q, notes = ss.stations_obs({'at': T0, 'home': home}, T0)
-    assert q['temp'] == (-1, 0.6) and q['snow'][0] == 1 and q['haze'][0] > 0.9 and notes['vis'] == 800
+    assert q['temp'] == (-1, 0.6) and q['snow'][0] == 1 and 790 < q['vis'][0] < 810 and 'haze' not in q
     monkeypatch.setattr(ss, 'next_rain', lambda now, fc=None: None)
     d = ss.state(T0, {'stations': (at, q, notes)})
     a = d['air']
     assert a['temp']['v'] == -1 and a['rh'] == 93 and a['feels'] < -5 and a['pressure']['v'] == 1020 and a['dir'] == 0
+    assert a['vis'] < 1500 and d['sky']['haze']['v'] > 0.6       # the fog, with the air near its dew point
     assert ss.stations_obs({'at': T0 - 7200, 'home': home}, T0) is None
 
 def test_next_rain_and_outlook(monkeypatch):

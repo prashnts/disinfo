@@ -63,6 +63,11 @@ stone_color = (0.27, 0.258, 0.24)
 iron_color = (0.17, 0.14, 0.11)
 aerial = (0.5, 0.38, 0.26, 0.13, 0.03)          # as hazy as usual; the sky state's haze takes it up to:
 aerial_max = 0.92
+# The fog by how far (Koschmieder: 2% contrast left at the visibility), never all of it: the shapes stay.
+fog_k, fog_max, fog_from = 3.912, 0.86, 20000      # fog_from m: clearer than that, none
+fog_night = (0.1, 0.08, 0.065)      # lit by the streetlights; by day the horizon a little darker:
+fog_day = 0.88
+hills_m = 15000
 # The trees by the day of the year: bare (see-through), the new leaves, summer, autumn. (day, rgb, how dense)
 leaves = ((0, (0.16, 0.15, 0.14), 0.5), (80, (0.16, 0.15, 0.14), 0.5), (125, (0.16, 0.22, 0.11), 0.95),
           (265, (0.13, 0.2, 0.11), 1), (300, (0.235, 0.2, 0.115), 0.9), (335, (0.22, 0.16, 0.1), 0.65),
@@ -306,14 +311,14 @@ def mix(a: tuple, b: tuple, k: float) -> tuple:
 def real_roofs(ctx: cairo.Context, sk: skyline.Skyline, yaw: float, fov: float, w: int, h: int, to_y,
                sunlight: tuple[float, float] | None = None, rim: tuple = rim_color, daylit: tuple[float, float] | None = None,
                night: float = 0, day: float = 0, haze: tuple = hill_color, lean: float = 0, hazy: float = 0.2,
-               today: tuple | None = None, dz: float = 0, now: float | None = None) -> np.ndarray:
+               today: tuple | None = None, dz: float = 0, now: float | None = None, vis: float | None = None) -> np.ndarray:
     '''The roofline from the window (skyline.py), a pixel's column at a time: the hills, then the roofs far to near,
     each band's trees in front of its roofs. Paris' stone by day, hazier the farther; the eye leaned lean m to the
     right, the nearer slide the more. Lit the same as the drawn one: the sun on the facades, the sunset on the tops
     facing it, a window sending back a low sun behind us. At night the windows light up here and there, each in its
     place, on and off over the evening: window-shaped once they're big enough. dz m: the eye moved up (down under 0),
     each band as much higher as it's near (the same occlusion); the landmarks and the cranes stand out a little.
-    The rows drawn, for the beacons over them.'''
+    vis m: a fog veils each band as far as it is. The rows drawn, for the beacons over them.'''
     ctx.set_antialias(cairo.ANTIALIAS_NONE)
     step, nb = fov / w, len(band_m)
     eye_m, sk = sk.eye[2], sk.lifted(dz)
@@ -362,6 +367,16 @@ def real_roofs(ctx: cairo.Context, sk: skyline.Skyline, yaw: float, fov: float, 
     now = time.time() if now is None else now
     to_x = lambda b: w / 2 + wrap(b - yaw) / fov * w
     to_px = lambda b, e: (to_x(b), float(to_y(np.array([e]))[0]))
+    fogged = lambda d: fog_max * (1 - math.exp(-fog_k * d / vis)) if vis else 0
+    fog = mix(fog_night, (fog_day * c for c in haze), day)
+
+    def veil(far: float, near: float):
+        # What's drawn so far (as far as far m) into the fog between it and near m.
+        if (a := 1 - (1 - fogged(far)) / (1 - fogged(near))) > 0.01:
+            ctx.set_operator(cairo.OPERATOR_ATOP)
+            ctx.set_source_rgba(*fog, a)
+            ctx.paint()
+            ctx.set_operator(cairo.OPERATOR_OVER)
 
     def stand(n: int):
         # The drawn landmarks in front of band n (the hills: 0), a little darker than its roofs; lit at night.
@@ -378,6 +393,8 @@ def real_roofs(ctx: cairo.Context, sk: skyline.Skyline, yaw: float, fov: float, 
     for n, row in enumerate(rows):
         k = n / (len(rows) - 1)
         bs = bss[n]
+        if n:
+            veil(([hills_m, *band_m])[n - 1], band_m[n - 1])
         if n > 1:
             stand(n - 1)
         ys = np.minimum(np.round(to_y(row)), h).astype(int)
@@ -497,6 +514,7 @@ def real_roofs(ctx: cairo.Context, sk: skyline.Skyline, yaw: float, fov: float, 
             cranes(ctx, crane_at[n], eye, yaw - shifts[n], fov, w, to_y,
                    *(mix(crane_night, mix(c, (0.55 * c_ for c_ in haze), aer[n]), day) for c in (crane_color, crane_streak)), night, now)
     stand(len(rows) - 1)
+    veil(band_m[-1], 0)
     ctx.set_antialias(cairo.ANTIALIAS_DEFAULT)
     return rows
 
@@ -1478,7 +1496,8 @@ def view_from(fs: FrameState, clear: tuple | None = None, place: tuple | None = 
         moving = any(abs(wrap(bearing(*seen_xy(la, lo)) - yaw)) < fov / 2 + 10 for la, lo, *_ in app_config.screen_data.aviator.cranes)
         tick = 1 if moving else 60
         args = (yaw, fov, w, h, to_y, *lit_q, round(night, 2), round(float(np.clip((se + 3) / 10, 0, 1)) * (1 - 0.3 * lk.cloud), 2),
-                r2(lk.horizon), lean, round(lk.haze, 2), clock, dz, now // tick * tick)
+                r2(lk.horizon), lean, round(lk.haze, 2), clock, dz, now // tick * tick,
+                float(f'{seen.vis:.2g}') if seen.vis and seen.vis < fog_from else None)
         key = (id(sk), hz, top, dip, *args[:4], *args[5:])
         if (hit := _roofs.get((fs.config.name, sk.place))) is None or hit[0] != key:
             layer = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)

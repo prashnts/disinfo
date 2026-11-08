@@ -27,7 +27,7 @@ models = {      # name -> the error assumed until it has one here (°C for the t
     'ecmwf_ifs025': 1.4, 'ukmo_seamless': 1.5, 'knmi_seamless': 1.6, 'gfs_seamless': 1.9, 'metno_seamless': 1.4,
 }
 names = {'temperature_2m': 'temp', 'dew_point_2m': 'dew', 'wind_speed_10m': 'wind', 'wind_gusts_10m': 'gust',
-         'pressure_msl': 'pressure', 'precipitation': 'rain', 'cloud_cover': 'cloud'}
+         'pressure_msl': 'pressure', 'precipitation': 'rain', 'cloud_cover': 'cloud', 'visibility': 'vis'}
 checked = {'temp': 1.0, 'dew': 1.2, 'wind': 1.0, 'pressure': 0.6}    # against the stations, the prior error's scale
 obs_of = {'temp': 1, 'dew': 2, 'pressure': 3, 'wind': 4}            # their place in the stations' log rows
 buckets = (3, 6, 12, 24, 48)        # h: the leads are scored in these
@@ -72,7 +72,7 @@ def blend(run: dict, skill: dict) -> dict:
                     continue
                 # The ones not checked here weigh as the temperature does.
                 bias, rmse = error(skill, name, var if var in checked else 'temp', lead)
-                pts.append((x - bias if var in checked else x, rmse ** -2))
+                pts.append((x - bias if var in checked else math.log(max(x, 1)) if var == 'vis' else x, rmse ** -2))
             if not pts:
                 out[var].append(None)
                 if var == 'rain':
@@ -82,7 +82,7 @@ def blend(run: dict, skill: dict) -> dict:
                 continue
             w = sum(p[1] for p in pts)
             m = sum(x * wi for x, wi in pts) / w
-            out[var].append(round(max(m, 0) if var in ('rain', 'wind', 'gust') else m, 2))
+            out[var].append(round(math.exp(m)) if var == 'vis' else round(max(m, 0) if var in ('rain', 'wind', 'gust') else m, 2))
             if var == 'rain':
                 out['rain_p'].append(round(sum(wi for x, wi in pts if x >= rain_mm) / w, 2))
             if var == 'temp':

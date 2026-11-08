@@ -75,6 +75,7 @@ class Seen(NamedTuple):
     wind: float | None = None       # at home, m/s; its gusts; where it comes from (degrees)
     gust: float | None = None
     wind_dir: float | None = None
+    vis: float | None = None        # m seen through the mist or the fog
 
 def seen(fs) -> Seen:
     '''The sky state (skystate.py, made in the data service) for drawing: what's drawn as cloud fades as it's less
@@ -96,7 +97,7 @@ def seen(fs) -> Seen:
         trails = form, g('air.contrails.persist', 0.0), -wind['ms'] * math.sin(r), -wind['ms'] * math.cos(r)
     return Seen((g('sky.cover', 0.3), g('sky.haze', 0.2), 0.6 * dark), sure('sky.deck'), sure('sky.high'), g('sky.sun'),
                 dark, g('sky.broken'), g('sky.warmth'), wet, g('precip.snow', 0.0), trails,
-                skystate.v(d, 'air.wind', conf=0.3), skystate.v(d, 'air.gust', conf=0.3), g('air.dir'))
+                skystate.v(d, 'air.wind', conf=0.3), skystate.v(d, 'air.gust', conf=0.3), g('air.dir'), g('sky.vis'))
 
 def look(sun_alt: float, cond: tuple, gain: float = 1.0, cloud: float | None = None, warmth: float | None = None) -> Look:
     '''cloud overrides the weather state's (the satellite's, when there is no state, or the light's). warmth: the light's
