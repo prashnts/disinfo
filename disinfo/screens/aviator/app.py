@@ -83,6 +83,8 @@ redraw_raining = 1 / 8  # the sky's drops falling
 redraw_flash = 1 / 25   # a lightning flash flickering, the thunder shaking the roofs
 _flashing = {}          # screen -> its sky has one
 _raining = {}           # screen -> its sky has drops falling
+redraw_orbit = 1 / 8    # a satellite crossing the view: ~10 px/s
+_orbiting = {}          # screen -> its sky has one moving
 fade_step = 15
 _drawn = {}             # screen -> (when, frame)
 
@@ -228,6 +230,47 @@ def chevron(ctx: cairo.Context, x: float, y: float, track: float, size: float):
     ctx.line_to(0, 0.4)
     ctx.line_to(-1, 1)
     ctx.close_path()
+    ctx.restore()
+
+# Seen from under, not to scale: the right half, nose up (-y), mirrored. The units of a chevron's size.
+outlines = {
+    'jet': [(0, -1.4), (0.14, -1.15), (0.15, -0.25), (1.25, 0.4), (1.25, 0.58), (0.15, 0.3), (0.12, 0.9),
+            (0.55, 1.18), (0.55, 1.3), (0, 1.2)],
+    'heavy': [(0, -1.4), (0.2, -1.1), (0.21, -0.3), (1.4, 0.38), (1.4, 0.58), (0.21, 0.28), (0.15, 0.95),
+              (0.62, 1.2), (0.62, 1.32), (0, 1.22)],
+    'light': [(0, -1.2), (0.13, -1.0), (0.13, -0.5), (1.3, -0.45), (1.3, -0.2), (0.13, -0.15), (0.07, 0.85),
+              (0.48, 0.92), (0.48, 1.08), (0, 1.08)],
+}
+helis = ('EC', 'H1', 'H6', 'AS3', 'AS5', 'A10', 'A13', 'A16', 'A169', 'AW', 'R22', 'R44', 'R66', 'B06', 'B40', 'S76', 'NH90', 'SA3')
+heavies = ('A33', 'A34', 'A35', 'A38', 'B74', 'B76', 'B77', 'B78', 'IL96', 'MD11', 'C17', 'A400')
+
+def kind_of(p: dict) -> str:
+    cat, t = p.get('cat') or '', p.get('t') or ''
+    if cat == 'A7' or not cat and t.startswith(helis):
+        return 'heli'
+    if cat == 'A5' or t.startswith(heavies):
+        return 'heavy'
+    return 'light' if cat == 'A1' else 'jet'
+
+def silhouette(ctx: cairo.Context, x: float, y: float, heading: float, size: float, kind: str, t: float = 0):
+    '''A plane's shape, the way it goes (degrees, clockwise from up); the path only. A helicopter's rotor turns with t.'''
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.rotate(math.radians(heading))
+    ctx.scale(size, size)
+    if kind == 'heli':
+        ctx.arc(0, -0.3, 0.42, 0, 2 * math.pi)
+        ctx.rectangle(-0.08, -0.1, 0.16, 1.3)
+        ctx.rectangle(-0.3, 1.05, 0.6, 0.14)
+        ctx.translate(0, -0.3)
+        ctx.rotate(t * 3)
+        ctx.rectangle(-1.2, -0.06, 2.4, 0.12)
+    else:
+        half = outlines[kind]
+        ctx.move_to(*half[0])
+        for px, py in half[1:] + [(-px, py) for px, py in reversed(half[1:-1])]:
+            ctx.line_to(px, py)
+        ctx.close_path()
     ctx.restore()
 
 def compass(ctx: cairo.Context, up: float, w: int, h: int):
@@ -484,7 +527,8 @@ def plane_marks(fs: FrameState) -> list[tuple[float, float, float]]:
 def throttled(fs: FrameState, draw) -> Frame:
     at, f = _drawn.get(fs.config.name, (0, None))
     now = time.monotonic()
-    every = redraw_flash if _flashing.get(fs.config.name) else redraw_moving if _moving.get(fs.config.name) else redraw_raining if _raining.get(fs.config.name) else redraw_every
+    every = redraw_flash if _flashing.get(fs.config.name) else redraw_moving if _moving.get(fs.config.name) else redraw_raining if _raining.get(fs.config.name) \
+        else redraw_orbit if _orbiting.get(fs.config.name) else redraw_every
     if f is None or now - at >= every or lightning.news() > at:
         f = draw()
         _drawn[fs.config.name] = (now, f)

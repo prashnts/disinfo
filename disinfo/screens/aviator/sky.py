@@ -28,7 +28,7 @@ from disinfo.screens.solar.app import sky_color
 from .state import ADSBxStateManager, OpenedStateManager, DEMO_S, SKY_HOLD, live
 from .colors import marker_color
 from .utils import airports, local_xy, bearing
-from . import app, astro, skylook, skyline, weather, lightning, hand, eiffel, trip
+from . import app, astro, skylook, skyline, weather, lightning, hand, eiffel, trip, sats
 
 
 horizon = 0.5           # of the height, from the top
@@ -45,12 +45,15 @@ tour_dwell, tour_glide = 180, 90        # s: idle, on a sight (every other one t
 show_lead, show_back = 60, 30           # s: turning to the Eiffel tower before it sparkles, back to the tour after
 show_fov = (5, 12)     # zoomed in and out on it while it sparkles, every show_breathe s
 show_breathe = 110
+sat_fov = 40            # following a satellite passing, nothing else on
 home_ground = 47        # m above the sea
 compass = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
 horizon_color = (1, 1, 1, 0.25)
 sun_color = (1, 0.8, 0.4)
 trail_alpha = 0.3       # the numbered planes' trails; the others are dots. Twice that and darker in a light sky
 dot_alpha = 0.45
+plane_big = {'jet': 1.6, 'heavy': 1.9, 'light': 1.4, 'heli': 1.5}     # a plane's shape, of its size; the others:
+plane_small = 0.6
 sway = 4                # degrees
 sway_period = 200       # s
 lean_m = 2              # m the eye leans sideways with the sway: the near roofs slide over the far ones
@@ -1025,6 +1028,17 @@ def look(fs: FrameState, st, clear: tuple, w: int) -> tuple[float, float, float]
         rest = OpenedStateManager().get_state(fs).of('horizon', fs) or horizon
         fov = fov + (zoom - fov) * k
         return yaw, fov, rest + (tilt_to(1, fov, at) - rest) * k
+    if not any(h in st.planes for h in st.watched) and (pas := sats.best(time.time(), fs.config.latitude,
+                                                                          fs.config.longitude, _eye['m'], sun[1])):
+        # Nothing else on: the brightest satellite passing, in the clear box, turned to when it's a quarter view
+        # away; the horizon in steps (the roofs from the cache in between).
+        b, e = pas
+        fov, e = sat_fov, min(round(e / 10) * 10 + 5, 85)
+        if yaw is None or abs(wrap(b - middle / w * fov - yaw)) > fov / 4:
+            yaw = b - middle / w * fov
+        _held[fs.config.name] = yaw
+        lift[0] = lift_for(e, at)
+        return yaw, fov, tilt_to(e, fov, at, lift[0])
     # Idle it follows the tour; on planes, it turns only when they're a quarter view away.
     if yaw is None or abs(wrap(target - yaw)) > fov / 4 or not any(h in st.planes for h in st.watched):
         yaw = target
@@ -1422,6 +1436,9 @@ def view_from(fs: FrameState, clear: tuple | None = None, place: tuple | None = 
     if me > -1 and in_view(mb, 10):
         mx, my = to_px(mb, max(me, 0))
         astro.draw_moon(ctx, mx, my, 3, phase, (1 - 0.65 * min(max(se / 10, 0), 1)) * (1 - 0.8 * cloud_dim(mb)) * (1 - 0.5 * lk.cloud) * max(1 - 2 * wet, 0))
+    # The satellites once the sky darkens (sats.py), as the stars; drawn often while one moves in view.
+    named, app._orbiting[fs.config.name] = sats.draw(ctx, now, fs.config.latitude, fs.config.longitude, _eye['m'], to_px,
+                                                     in_view, min(max((-se - 1) / 6, 0), 1) * clear_sky, w)
 
     # The storms around: their towers, the strikes so far, the flashes and the sky they light (lightning.py).
     night = min(max((-se - 2) / 8, 0), 1)
@@ -1445,10 +1462,18 @@ def view_from(fs: FrameState, clear: tuple | None = None, place: tuple | None = 
             continue
         px, py = to_px(b, e)
         targets.append(Target(round(px) - 6, round(py) - 6, 13, 13, 'aviator.open', {'hex': hex}))
+        # Pointing where it goes on the screen, bigger when near; their shapes, not to scale.
+        nx, ny = to_px(*sky_point(*app.position(p, now, 20), p['alt'] + p['vr'] / 3))
+        heading = math.degrees(math.atan2(nx - px, py - ny)) if (nx, ny) != (px, py) else 90
+        size = min(max(1.5 + 6 / max(p['slant'], 1) ** 0.7, 1.8), 4)
+        kind = app.kind_of(p)
         if not (hex in st.watched or hex in opened):
-            # The others: a dot.
+            # The others: small and faint, a dot when too small to tell.
             ctx.set_source_rgba(*color, dot_alpha)
-            ctx.rectangle(round(px), round(py), 1, 1)
+            if size * plane_small < 1.5:
+                ctx.rectangle(round(px), round(py), 1, 1)
+            else:
+                app.silhouette(ctx, px, py, heading, size * plane_small, kind, now)
             ctx.fill()
             continue
         stepped = now // app.fade_step * app.fade_step
@@ -1469,12 +1494,8 @@ def view_from(fs: FrameState, clear: tuple | None = None, place: tuple | None = 
             ctx.line_to(*to_px(*sky_point(ax, ay, p['alt'] + p['vr'] * app.ahead * k / 6 / 60)))
         ctx.stroke()
         ctx.set_dash([])
-        # Pointing where it goes on the screen, bigger when near.
-        nx, ny = to_px(*sky_point(*app.position(p, now, 20), p['alt'] + p['vr'] / 3))
-        heading = math.degrees(math.atan2(nx - px, py - ny)) if (nx, ny) != (px, py) else 90
-        size = min(max(1.5 + 6 / max(p['slant'], 1) ** 0.7, 1.8), 4)
         ctx.set_source_rgb(*color)
-        app.chevron(ctx, px, py, heading, size * 1.3)
+        app.silhouette(ctx, px, py, heading, size * plane_big[kind], kind, now)
         ctx.fill()
         if hex == followed:
             ringed.append((px, py))
@@ -1557,6 +1578,9 @@ def view_from(fs: FrameState, clear: tuple | None = None, place: tuple | None = 
         if in_view(i * 45, 0):
             if at := app.label_at(t := text(name, label_style), round(to_x(i * 45)), hz + 4, taken):
                 labels.append((t, *at))
+    for name, x, y in (named if info else ()):
+        if at := app.label_at(t := text(name, label_style), x + 4, y - 9, taken):
+            labels.append((t, *at))
     for a in (airports if info else ()):
         ab = bearing(a.x - _at[0], a.y - _at[1])
         if in_view(ab, 0) and (at := app.label_at(t := text(a.code, label_style), round(to_x(ab)), hz + 4, taken)):
@@ -1610,7 +1634,8 @@ def trip_now(fs: FrameState, now: float) -> trip.Trip | None:
         if 0 <= now - t.start < trip.length(t) and lit(night, (time.localtime(at).tm_hour, 0)) and ready('eiffel'):
             return t
     st = ADSBxStateManager().get_state(fs)
-    if any(h in st.planes for h in st.watched) or now % wide_every < wide_for:
+    if any(h in st.planes for h in st.watched) or now % wide_every < wide_for \
+            or sats.best(now, fs.config.latitude, fs.config.longitude, _eye['m'], math.degrees(sun['altitude'])):
         return None
     # The tour's stop on a landmark (the same pick as tour()), once it's turned there.
     k = int(now) // (tour_dwell + tour_glide)

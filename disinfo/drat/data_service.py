@@ -14,7 +14,7 @@ from ..screens.aviator import lookup
 from ..utils import imops
 from ..screens.weather import vigilance, stations, forecast
 from ..screens.aviator.weather import radar_task, wind_task, sat_task
-from ..screens.aviator import daylight, skystate, lightning
+from ..screens.aviator import daylight, skystate, lightning, sats
 from ..screens import smokes
 
 
@@ -87,6 +87,7 @@ scheduler.every(30).minutes.do(cached('forecast', 1800, vigilance.forecast_task)
 scheduler.every(15).minutes.do(cached('sky', 900, daylight.sky_task))
 scheduler.every(6).minutes.do(cached('obs', 360, stations.task))
 scheduler.every(30).minutes.do(cached('blend', 1800, forecast.task))     # after the stations: it checks the runs on them
+scheduler.every(12).hours.do(cached('sats', 12 * 3600, sats.task))
 scheduler.every(1).minutes.do(daylight.task)
 scheduler.every(2).minutes.do(smokes.task)
 scheduler.every(5).seconds.do(lightning.task)     # HA's events file them at once: this sweeps
