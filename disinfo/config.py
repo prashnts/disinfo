@@ -164,6 +164,22 @@ class Config(AppBaseModel):
     smokes_screens: list[str] = ['distudy']
     smokes_home: str = ''
     smokes_away: list[str] = []
+    # The calendars (screens/agenda.py): the phones' Shortcut posts to /calendar with this token (off till set). The
+    # work calendars, by name: shown while working from home (calendar_remote on; else calendar_home, or smokes_home,
+    # home on a workday 8-19: calendar_workday on, HA's workday sensor, or a weekday). Colors by calendar or user,
+    # else picked. The shared Shortcut's iCloud link, on the web page.
+    calendar_token: SecretStr | None = None
+    calendar_work: list[str] = ['Work']
+    calendar_remote: str = ''
+    calendar_home: str = ''
+    calendar_workday: str = ''
+    calendar_colors: dict[str, str] = {}
+    calendar_shortcut_url: str = ''
+    # A timed event shows lead_min before it, goes after_min after it began (sooner if over). Names: shown for the
+    # calendars (an email's otherwise its domain).
+    calendar_lead_min: int = 30
+    calendar_after_min: int = 15
+    calendar_names: dict[str, str] = {}
 
     screen_data: ScreenData = load_screen_data()
 

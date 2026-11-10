@@ -634,7 +634,54 @@
             </div>`
         }
 
-        const TABS = {view: ViewTab, sky: SkyTab, radar: RadarTab, shown: ShownTab, timers: TimersTab, tof: TofTab, dev: DevTab}
+        function CalTab() {
+            // The phones' calendars (screens/agenda.py): what each synced, the card shown or off, the Shortcut to set up once.
+            const [c, reload] = useFetch('/calendar', 30000)
+            const [s, loadShown] = useFetch('/shown')
+            const [token, setToken] = useState(null)
+            const ago = t => { const m = Math.round(Date.now() / 60000 - t / 60); return m < 60 ? `${m} min` : m < 2880 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d` }
+            const forget = k => fetch(`/calendar/${k}`, {method: 'DELETE'}).then(reload)
+            if (!c || !s) return html`<div class="tab"><small>loading…</small></div>`
+            return html`<div class="tab">
+                <h2>card <${All}/></h2>
+                <div class="row">
+                    <${Check} label="calendar" checked=${!s.off.includes('calendar')} onChange=${on => send('widget', {name: 'calendar', on}).then(loadShown)}/>
+                    <${Btn} onClick=${() => send('show_calendar')}>show / hide</${Btn}>
+                </div>
+                <small>a tap on the card: the details, then the week</small>
+                <p><a href="/web/calendar.html" target="_blank">open the calendar</a> <small>the events, marks (remind, count down, hide), the birthdays kept</small></p>
+                <h2>phones</h2>
+                ${c.sources.length ? html`<table>${c.sources.map(x => html`<tr>
+                    <td>${x.user}<br/><small>${x.source}</small></td>
+                    <td>${x.n} events<br/><small>${ago(x.at)} ago · ${x.calendars.join(', ')}</small></td>
+                    <td><${Btn} onClick=${() => forget(x.key)}>forget</${Btn}></td></tr>`)}</table>` : html`<small>none yet</small>`}
+                <h2>shortcut</h2>
+                ${c.token ? html`<div class="row">
+                    <span class="grow">X-Token ${token ? html`<code>${token}</code>` : '…'}</span>
+                    <${Btn} on=${!!token} onClick=${() => token ? setToken(null) : getJSON('/calendar/token').then(t => setToken(t.token))}>token</${Btn}>
+                    ${token && html`<${Btn} onClick=${() => navigator.clipboard?.writeText(token)}>copy</${Btn}>`}
+                </div>` : html`<p><small>off: set <code>calendar_token</code> in the server's config first</small></p>`}
+                ${c.shortcut ? html`<p><a href=${c.shortcut}>get the shortcut</a> <small>on the phone, then answer its questions</small></p>`
+                    : html`<p><small>no shared one yet: build it once (below), share it, put its iCloud link in <code>calendar_shortcut_url</code></small></p>`}
+                <details><summary>build it once</summary><ol>
+                    <li><b>Text</b>: the calendars to send, one a line (${c.work.join(', ')}, Home, Birthdays…). Rename it <i>Calendars</i>.</li>
+                    <li><b>Find Calendar Events</b> where <i>Start Date is in the next 45 days</i>, sort by Start Date.</li>
+                    <li><b>Repeat with Each</b>, in it: <b>If</b> <i>Calendars</i> contains <i>Repeat Item › Calendar</i>, then:
+                        <b>Format Date</b> Start Date (ISO 8601, with time), <b>Format Date</b> End Date (same),
+                        <b>Dictionary</b> <code>title</code> Title, <code>start</code>, <code>end</code> the two dates,
+                        <code>allday</code> Is All Day (boolean), <code>calendar</code> Calendar, <code>location</code> Location;
+                        <b>Add to Variable</b> <i>Events</i>.</li>
+                    <li><b>Dictionary</b> <code>source</code> (this phone), <code>user</code> (whose);
+                        then <b>Set Dictionary Value</b> <code>events</code> to <i>Events</i> (a list can't go in an Array field, it can here).</li>
+                    <li><b>Get Contents of URL</b> <code>${location.origin}/calendar</code>, POST, headers <code>X-Token</code> the token and
+                        <code>Content-Type</code> <code>application/json</code>, Request Body <b>File</b>: the dictionary. It answers how many it kept.</li>
+                    <li>Automation: <b>Wi-Fi</b> (home) and a <b>Time of Day</b> or two, <i>run immediately</i>. Or run it by hand.</li>
+                    <li>To share it: Shortcut settings › <b>Import Questions</b> on the token and the user, then <b>Copy iCloud Link</b>.</li>
+                </ol></details>
+            </div>`
+        }
+
+        const TABS = {view: ViewTab, sky: SkyTab, radar: RadarTab, shown: ShownTab, cal: CalTab, timers: TimersTab, tof: TofTab, dev: DevTab}
 
         function Panel() {
             // Scoped by the screen picked (here, or under its frame): 'all' sets every screen, the screens' own go.

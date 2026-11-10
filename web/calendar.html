@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>disinfo! calendar</title>
+    <style>
+        :root {
+            color-scheme: dark;
+            --bg: #1b1b1a;
+            --surface: #232322;
+            --surface-2: #2c2c2a;
+            --line: #3a3a38;
+            --text: #f0efec;
+            --text-2: #c3c2b7;
+            --muted: #8d8c85;
+            --accent: #e8a25c;
+            --ok: #6fbf73;
+        }
+        * { box-sizing: border-box; }
+        body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
+        main { max-width: 1280px; margin: 0 auto; padding: 16px 16px 80px; }
+        button { font: inherit; color: inherit; background: var(--surface-2); border: 1px solid var(--line);
+                 border-radius: 8px; padding: 5px 11px; cursor: pointer; }
+        button:hover { border-color: var(--muted); }
+        button.on { background: var(--accent); border-color: var(--accent); color: #1b1b1a; }
+        small, .muted { color: var(--muted); }
+        .num { font-variant-numeric: tabular-nums; }
+
+        header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 14px; }
+        header h1 { font: 600 20px/1 ui-monospace, monospace; margin: 0; }
+        header .range { font-weight: 600; min-width: 11em; }
+        .grow { flex: 1; }
+        .seg { display: inline-flex; }
+        .seg button { border-radius: 0; margin-left: -1px; }
+        .seg button:first-child { border-radius: 8px 0 0 8px; margin: 0; }
+        .seg button:last-child { border-radius: 0 8px 8px 0; }
+        .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+        .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 99px;
+                border: 1px solid var(--line); background: var(--surface); cursor: pointer; user-select: none; }
+        .chip.off { opacity: .4; }
+        .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+
+        /* The week: a column a day, the all day ones on top. */
+        .week { display: grid; grid-template-columns: repeat(7, minmax(150px, 1fr)); gap: 8px; overflow-x: auto; }
+        .day { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px; min-height: 240px; }
+        .day.today { border-color: var(--accent); }
+        .day.past { opacity: .55; }
+        .day h3 { margin: 0 0 8px; font: 600 12px/1.2 ui-monospace, monospace; text-transform: uppercase;
+                  letter-spacing: .06em; color: var(--text-2); display: flex; justify-content: space-between; }
+        .day.today h3 { color: var(--accent); }
+        .ev { position: relative; display: block; width: 100%; text-align: left; padding: 6px 8px 6px 10px; margin-bottom: 6px;
+              border-radius: 8px; border: 1px solid transparent; background: var(--surface-2); }
+        .ev::before { content: ''; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; border-radius: 3px; background: var(--c); }
+        .ev.allday { background: color-mix(in srgb, var(--c) 22%, var(--surface-2)); }
+        .ev.over { opacity: .45; }
+        .ev.hide .t { text-decoration: line-through; color: var(--muted); }
+        .ev.up { border-color: color-mix(in srgb, var(--accent) 70%, transparent); }
+        .ev.sel { outline: 2px solid var(--accent); }
+        .ev .when { font: 12px/1.2 ui-monospace, monospace; color: var(--text-2); display: flex; gap: 6px; align-items: center; }
+        .ev .t { display: block; margin-top: 2px; overflow-wrap: anywhere; }
+        .ev .l { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .badge { font-size: 11px; padding: 0 6px; border-radius: 99px; background: var(--line); color: var(--text-2); }
+        .badge.live { background: var(--accent); color: #1b1b1a; }
+        .badge.m { background: color-mix(in srgb, var(--ok) 35%, var(--surface-2)); color: var(--text); }
+
+        /* The list. */
+        .list h3 { margin: 18px 0 6px; font: 600 12px/1.2 ui-monospace, monospace; text-transform: uppercase; color: var(--text-2); letter-spacing: .06em; }
+        .list .ev { display: grid; grid-template-columns: 7.5em 1fr auto; gap: 10px; align-items: baseline; }
+        .list .ev .t { margin: 0; }
+
+        /* The sheet: the event picked. */
+        .sheet { position: fixed; right: 16px; bottom: 16px; width: min(380px, calc(100vw - 32px)); background: var(--surface);
+                 border: 1px solid var(--line); border-radius: 16px; padding: 16px; box-shadow: 0 12px 40px #000a; z-index: 2; }
+        .sheet h2 { margin: 0 34px 6px 0; font-size: 17px; overflow-wrap: anywhere; }
+        .sheet .x { position: absolute; right: 12px; top: 12px; border: 0; background: none; font-size: 18px; }
+        .sheet dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 10px 0 14px; font-size: 13px; }
+        .sheet dt { color: var(--muted); }
+        .sheet dd { margin: 0; overflow-wrap: anywhere; }
+        .marks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+        .marks button { padding: 8px 4px; }
+        .marks button span { display: block; font-size: 11px; color: inherit; opacity: .75; }
+
+        section.birthdays { margin-top: 28px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+        section.birthdays h2 { margin: 0 0 4px; font: 600 14px/1.2 ui-monospace, monospace; text-transform: uppercase; letter-spacing: .06em; color: var(--text-2); }
+        .bd { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+        .bd .chip { padding: 4px 12px; }
+        .bd .chip.kept { border-color: #e88aa8; background: color-mix(in srgb, #e88aa8 22%, var(--surface)); }
+        form.add { display: flex; gap: 6px; }
+        form.add input { flex: 1; max-width: 260px; font: inherit; color: inherit; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; }
+        footer { margin-top: 20px; font-size: 12px; color: var(--muted); }
+
+        @media (max-width: 760px) {
+            main { padding: 12px 10px 80px; }
+            .week { grid-template-columns: repeat(7, 78vw); scroll-snap-type: x mandatory; }
+            .day { scroll-snap-align: start; }
+            .sheet { right: 8px; left: 8px; bottom: 8px; width: auto; }
+        }
+    </style>
+</head>
+<body>
+<main id="app"><small>loading…</small></main>
+<script type="module">
+    import { h, render } from 'https://esm.sh/preact@10.24.3';
+    import { useState, useEffect } from 'https://esm.sh/preact@10.24.3/hooks';
+    import htm from 'https://esm.sh/htm@3.1.1';
+    const html = htm.bind(h)
+
+    const DAY = 86400e3
+    const MARKS = [['remind', 'remind', 'on the card till it goes'], ['countdown', 'count down', 'large, till it begins'], ['hide', 'hide', 'never on the card']]
+    const kept = (k, v) => v === undefined ? JSON.parse(localStorage.getItem(k) || 'null') : localStorage.setItem(k, JSON.stringify(v))
+    const midnight = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime() }
+    const monday = t => { const d = new Date(midnight(t)); return d.getTime() - ((d.getDay() + 6) % 7) * DAY }
+    const hm = s => new Date(s * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', hourCycle: 'h23'})
+    const dayName = (t, o = {weekday: 'short', day: 'numeric'}) => new Date(t).toLocaleDateString([], o)
+    const len = e => { const m = Math.round((e.e - e.s) / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60}` : ''}` }
+    const ago = t => { const m = Math.round(Date.now() / 60000 - t / 60); return m < 60 ? `${m} min` : m < 2880 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d` }
+    const left = (e, now) => {
+        const m = Math.ceil((e.s - now) / 60)
+        if (m <= 0) return 'now'
+        if (m < 60) return `in ${m} min`
+        const hh = Math.floor(m / 60)
+        return hh < 24 ? `in ${hh} h ${m % 60}` : `in ${Math.floor(hh / 24)} d ${hh % 24} h`
+    }
+    const put = (url, body) => fetch(url, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}).then(r => r.json())
+
+    // Which days an event is on: from its start's day to its end's (an all day one ends at the next midnight).
+    const on = (e, d0) => e.s * 1000 < d0 + DAY && e.e * 1000 > d0 && !(e.e * 1000 === d0)
+
+    function Ev({e, now, pick, sel, list}) {
+        const cls = ['ev', e.a && 'allday', e.e < now && 'over', e.m === 'hide' && 'hide', e.up && 'up', sel && 'sel'].filter(Boolean).join(' ')
+        const badges = html`${e.up && html`<span class="badge live">on card</span>`}${e.m && e.m !== 'hide' && html`<span class="badge m">${e.m}</span>`}`
+        const when = e.a ? 'all day' : `${hm(e.s)}–${hm(e.e)}`
+        const title = html`${e.k === 'birthday' ? '🎂 ' : ''}${e.k === 'birthday' ? e.name : e.t}`
+        if (list) return html`<button class=${cls} style=${{'--c': e.color}} onClick=${() => pick(e)}>
+            <span class="when num">${when}</span><span class="t">${title} ${e.l && html`<small>· ${e.l}</small>`}</span><span>${badges}</span></button>`
+        return html`<button class=${cls} style=${{'--c': e.color}} onClick=${() => pick(e)}>
+            <span class="when num">${when} ${badges}</span><span class="t">${title}</span>${e.l && html`<span class="l">${e.l}</span>`}</button>`
+    }
+
+    function Sheet({e, now, close, mark}) {
+        if (!e) return null
+        const rows = [
+            ['when', html`${dayName(e.s * 1000, {weekday: 'long', day: 'numeric', month: 'long'})} · ${e.a ? 'all day' : `${hm(e.s)}–${hm(e.e)} (${len(e)})`}`],
+            e.s > now && ['starts', left(e, now)],
+            e.l && ['where', e.l],
+            ['calendar', html`<span class="dot" style=${{background: e.color, display: 'inline-block', marginRight: '6px'}}></span>${e.cn} <small>${e.c !== e.cn ? e.c : ''}</small>`],
+            ['whose', `${e.u} · ${e.src}`],
+            ['kind', e.k],
+            ['card', e.up ? 'on it now' : e.k === 'birthday' && !e.kept ? 'not kept (below)' : 'not now'],
+        ].filter(Boolean)
+        return html`<div class="sheet">
+            <button class="x" onClick=${close}>×</button>
+            <h2>${e.k === 'birthday' ? `🎂 ${e.name}` : e.t}</h2>
+            <dl>${rows.map(([k, v]) => html`<dt>${k}</dt><dd>${v}</dd>`)}</dl>
+            <div class="marks">${MARKS.map(([m, label, hint]) => html`<button class=${e.m === m ? 'on' : ''}
+                onClick=${() => mark(e, e.m === m ? null : m)}>${label}<span>${hint}</span></button>`)}</div>
+        </div>`
+    }
+
+    function Birthdays({d, reload}) {
+        // The birthdays seen (the next weeks'), each kept or not; names kept for later ones, too.
+        const [name, setName] = useState('')
+        const keep = d.birthdays.map(n => n.toLowerCase())
+        const seen = d.events.filter(e => e.k === 'birthday')
+        const names = [...new Set(seen.map(e => e.name))]
+        const isKept = n => keep.includes(n.toLowerCase())
+        const save = names => put('/calendar/birthdays', {names}).then(reload)
+        const toggle = n => save(isKept(n) ? d.birthdays.filter(k => k.toLowerCase() !== n.toLowerCase()) : [...d.birthdays, n])
+        const later = d.birthdays.filter(n => !names.some(s => s.toLowerCase() === n.toLowerCase()))
+        return html`<section class="birthdays">
+            <h2>birthdays</h2>
+            <small>the ones kept show on the card the day before and on the day; the others stay here</small>
+            <div class="bd">${names.length ? names.map(n => {
+                const e = seen.find(x => x.name === n)
+                return html`<span class=${`chip ${isKept(n) ? 'kept' : ''}`} onClick=${() => toggle(n)}>${isKept(n) ? '🎂' : '○'} ${n}
+                    <small>${dayName(e.s * 1000, {day: 'numeric', month: 'short'})}</small></span>`
+            }) : html`<small>none in the coming weeks</small>`}</div>
+            ${later.length > 0 && html`<div class="bd"><small>kept, later on:</small>${later.map(n =>
+                html`<span class="chip kept" onClick=${() => toggle(n)}>🎂 ${n} ×</span>`)}</div>`}
+            ${d.legacy.length > 0 && html`<p><small>also kept, from an older Shortcut's list: ${d.legacy.join(', ')}</small></p>`}
+            <form class="add" onSubmit=${ev => { ev.preventDefault(); if (name.trim()) save([...d.birthdays, name.trim()]).then(() => setName('')) }}>
+                <input placeholder="a name to keep" value=${name} onInput=${ev => setName(ev.target.value)}/>
+                <button>keep</button>
+            </form>
+        </section>`
+    }
+
+    function App() {
+        const [d, setD] = useState(null)
+        const [view, setView] = useState(kept('cal.view') || (innerWidth < 760 ? 'list' : 'week'))
+        const [start, setStart] = useState(monday(Date.now()))
+        const [off, setOff] = useState(kept('cal.off') || [])
+        const [sel, setSel] = useState(null)
+        const load = () => fetch('/calendar/events').then(r => r.json()).then(setD).catch(() => {})
+        useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t) }, [])
+        useEffect(() => kept('cal.view', view), [view])
+        useEffect(() => kept('cal.off', off), [off])
+        if (!d) return html`<small>loading…</small>`
+
+        const now = d.now
+        const cals = [...new Map(d.events.map(e => [e.c, e])).values()]
+        const evs = d.events.filter(e => !off.includes(e.c))
+        const picked = sel && d.events.find(e => e.id === sel)
+        const mark = (e, m) => put('/calendar/mark', {id: e.id, m}).then(load)
+        const pick = e => setSel(sel === e.id ? null : e.id)
+        const days = Array.from({length: 7}, (_, i) => start + i * DAY)
+        const today = midnight(Date.now())
+
+        let body
+        if (view === 'week') {
+            body = html`<div class="week">${days.map(d0 => {
+                const es = evs.filter(e => on(e, d0)).sort((a, b) => b.a - a.a || a.s - b.s)
+                return html`<div class=${`day ${d0 === today ? 'today' : ''} ${d0 < today ? 'past' : ''}`}>
+                    <h3><span>${dayName(d0)}</span><small>${es.length || ''}</small></h3>
+                    ${es.map(e => html`<${Ev} e=${e} now=${now} pick=${pick} sel=${e.id === sel}/>`)}
+                </div>`
+            })}</div>`
+        } else {
+            // From today on, a heading a day.
+            const groups = []
+            for (const e of evs.filter(e => e.e > now)) {
+                const d0 = Math.max(midnight(e.s * 1000), today)
+                const g = groups.find(g => g.d0 === d0) || (groups.push({d0, es: []}), groups[groups.length - 1])
+                g.es.push(e)
+            }
+            body = html`<div class="list">${groups.map(g => html`<h3>${g.d0 === today ? 'today' : g.d0 === today + DAY ? 'tomorrow' : dayName(g.d0, {weekday: 'long', day: 'numeric', month: 'short'})}</h3>
+                ${g.es.map(e => html`<${Ev} e=${e} now=${now} pick=${pick} sel=${e.id === sel} list/>`)}`)}</div>`
+        }
+        const range = `${dayName(days[0], {day: 'numeric', month: 'short'})} – ${dayName(days[6], {day: 'numeric', month: 'short'})}`
+        return html`
+            <header>
+                <h1>calendar</h1>
+                <div class="seg"><button class=${view === 'week' ? 'on' : ''} onClick=${() => setView('week')}>week</button>
+                    <button class=${view === 'list' ? 'on' : ''} onClick=${() => setView('list')}>list</button></div>
+                ${view === 'week' && html`<div class="seg">
+                    <button onClick=${() => setStart(start - 7 * DAY)}>‹</button>
+                    <button onClick=${() => setStart(monday(Date.now()))}>today</button>
+                    <button onClick=${() => setStart(start + 7 * DAY)}>›</button></div>
+                    <span class="range">${range}</span>`}
+                <span class="grow"></span>
+                <small>${d.work_home === true ? 'working from home: work shows' : d.work_home === false ? 'work hidden (not at home on a workday)' : ''}</small>
+            </header>
+            <div class="chips">${cals.map(e => html`<span class=${`chip ${off.includes(e.c) ? 'off' : ''}`}
+                onClick=${() => setOff(off.includes(e.c) ? off.filter(c => c !== e.c) : [...off, e.c])}>
+                <span class="dot" style=${{background: e.color}}></span>${e.cn}</span>`)}</div>
+            ${body}
+            <${Birthdays} d=${d} reload=${load}/>
+            <footer>${d.sources.map(s => html`<div>${s.user} · ${s.source}: ${s.n} events, ${ago(s.at)} ago</div>`)}
+                <div>on the card: ${d.lead_min} min before, gone ${d.after_min} min after it began · settings in the <a href="/web/index.html" style="color:inherit">disinfo page</a>'s cal tab</div></footer>
+            <${Sheet} e=${picked} now=${now} close=${() => setSel(null)} mark=${mark}/>`
+    }
+
+    render(html`<${App}/>`, document.getElementById('app'))
+</script>
+</body>
+</html>

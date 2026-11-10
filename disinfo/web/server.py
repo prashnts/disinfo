@@ -6,11 +6,12 @@ import base64
 import json
 import asyncio
 import logging
+import secrets
 import threading
 
 from collections import defaultdict, deque
 from PIL import Image
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Body, Response
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Body, Response, Header, HTTPException
 from starlette.staticfiles import StaticFiles
 from starlette.responses import RedirectResponse, StreamingResponse
 
@@ -321,6 +322,78 @@ async def note_clear(screen: str):
     from disinfo.screens import note
     note.put(screen, None)
     return note.notes()
+
+from disinfo.screens.agenda import Sync as CalendarSync
+
+@app.post('/calendar')
+async def calendar_sync(s: CalendarSync, x_token: str = Header(''), token: str = ''):
+    # The phones' Shortcut: the coming events (screens/agenda.py). Off till calendar_token is set.
+    from disinfo.config import app_config
+    from disinfo.screens import agenda
+    want = app_config.calendar_token and app_config.calendar_token.get_secret_value()
+    if not want or not secrets.compare_digest((x_token or token).encode(), want.encode()):
+        raise HTTPException(403, 'calendar_token')
+    d = agenda.put(s)
+    return {'kept': len(d['events']), 'of': len(s.events)}
+
+@app.get('/calendar')
+async def calendar_sources():
+    from disinfo.config import app_config
+    from disinfo.screens import agenda
+    return {'sources': agenda.sources(), 'token': bool(app_config.calendar_token), 'work': app_config.calendar_work,
+            'shortcut': app_config.calendar_shortcut_url}
+
+@app.get('/calendar/token')
+async def calendar_token():
+    # For the Shortcut's X-Token, on the web page (as trusted as the rest of it). Later: a signed one per phone.
+    from disinfo.config import app_config
+    return {'token': app_config.calendar_token and app_config.calendar_token.get_secret_value()}
+
+@app.get('/calendar/events')
+def calendar_events():
+    # The calendar page (web/calendar.html): every event, its mark, on the card now or not; the birthdays kept.
+    import datetime as dt
+    from disinfo.config import app_config
+    from disinfo.screens import agenda as A
+    now = dt.datetime.now().astimezone()
+    try:
+        work = A.working_home(now)
+    except Exception:
+        work = None
+    up = {e['id'] for e in A.shown_events(now)[0]}
+    evs = [{**e, 'cn': A.cal_name(e['c']), 'color': A.color(e['c'] or e['u']), 'name': A.label(e), 'up': e['id'] in up}
+           for e in A.every(raw=True)]
+    legacy = sorted({n for d in A.docs().values() for n in d.get('birthdays', [])})
+    return {'now': now.timestamp(), 'work_home': work, 'events': evs, 'sources': A.sources(),
+            'birthdays': A.prefs().get('birthdays', []), 'legacy': legacy,
+            'lead_min': app_config.calendar_lead_min, 'after_min': app_config.calendar_after_min}
+
+class CalendarMark(AppBaseModel):
+    id: str
+    m: str | None = None
+
+@app.put('/calendar/mark')
+def calendar_mark(b: CalendarMark):
+    from disinfo.screens import agenda as A
+    if b.m is not None and b.m not in A.MARKS:
+        raise HTTPException(400, f'm: one of {A.MARKS} or null')
+    A.mark(b.id, b.m, next((e for e in A.every(raw=True) if e['id'] == b.id), None))
+    return {'marks': A.prefs().get('marks', {})}
+
+class CalendarBirthdays(AppBaseModel):
+    names: list[str]
+
+@app.put('/calendar/birthdays')
+def calendar_birthdays(b: CalendarBirthdays):
+    from disinfo.screens import agenda as A
+    A.keep_birthdays(b.names)
+    return {'birthdays': A.prefs().get('birthdays', [])}
+
+@app.delete('/calendar/{source}')
+async def calendar_forget(source: str):
+    from disinfo.screens import agenda
+    agenda.forget(source)
+    return {'sources': agenda.sources()}
 
 @app.get('/timers')
 async def timers_list():
