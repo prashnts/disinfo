@@ -25,8 +25,9 @@ class TextStyle:
     spacing: int        = 1
     line_width: int     = 20
 
-    # In a given width: 'fit' cuts, 'wrap' breaks into lines (max_lines, 0: any).
-    overflow: Literal['visible', 'fit', 'wrap'] = 'visible'
+    # In a given width: 'fit' cuts, 'wrap' breaks into lines (max_lines, 0: any), 'bounce' slides to its end and
+    # back on the frame's tick (scroller.bounced; in the style's own width, a layout's: as 'fit').
+    overflow: Literal['visible', 'fit', 'wrap', 'bounce'] = 'visible'
     max_lines: int      = 0
 
     # Hacks to make some fonts look better
@@ -98,8 +99,11 @@ class Text(Frame):
         if not value:
             return self.populate_frame(EmptyTextFallback)
 
-        if len(runs := self.style.ttf.runs(value)) > 1:
+        runs = self.style.ttf.runs(value)
+        if len(runs) > 1 or runs and runs[0][0] is not self.style.ttf:
             return self.populate_frame(self._draw_runs(runs))
+        if not (value := runs[0][1] if runs else ''):
+            return self.populate_frame(EmptyTextFallback)
 
         o = self.style.outline
         # If the text has outline the bounding box needs to be adjusted
@@ -121,14 +125,21 @@ class Text(Frame):
         self.populate_frame(im)
 
     def _draw_runs(self, runs: list[tuple[TTFFont, str]]) -> Image.Image:
-        # Each run in its font, on one baseline.
+        # Each run in its font, on one baseline; a color font's glyphs scaled to the cap height.
         o, s = self.style.outline, self.style
-        ascent = max(f.font.getmetrics()[0] for f, _ in runs)
-        height = ascent + max(f.font.getmetrics()[1] for f, _ in runs)
-        width = sum(round(f.font.getlength(r)) for f, r in runs) + 2 * o
-        im = Image.new('RGBA', (s.width if s.width > 0 else width, height + 2 * o), (0, 0, 0, 0))
+        plain = [f for f, _ in runs if not f.color] or [s.ttf]
+        ascent = max(f.font.getmetrics()[0] for f in plain)
+        height = ascent + max(f.font.getmetrics()[1] for f in plain)
+        cap = _cap(s.ttf)
+        im = Image.new('RGBA', (s.width if s.width > 0 else _runs_width(runs, s.ttf) + 2 * o, height + 2 * o), (0, 0, 0, 0))
         d, x = ImageDraw.Draw(im), o
         for f, r in runs:
+            if f.color:
+                for ch in r:
+                    g = _glyph(f, ch, cap)
+                    im.alpha_composite(g, (x, max(o + ascent - g.height, 0)))
+                    x += g.width + 1
+                continue
             d.text((x, o + ascent), r, fill=s.color, font=f.font, anchor='ls', stroke_width=o, stroke_fill=s.outline_color)
             x += round(f.font.getlength(r))
         return im
@@ -235,7 +246,7 @@ class TextBox(Box):
         return frames
 
     def _wrap(self, max_w: int) -> list[str]:
-        if self.style.overflow == 'fit':
+        if self.style.overflow in ('fit', 'bounce'):
             return [_cut(self.value, self.line_style, max_w)]
         lines = ['']
         for word in self.value.split():
@@ -250,14 +261,38 @@ class TextBox(Box):
 
     def measure(self, max_w: int, max_h: int) -> tuple[int, int]:
         lines = self.lines(max_w, max_h)
-        return max(f.width for f in lines), sum(f.height for f in lines) + self.style.spacing * (len(lines) - 1)
+        w = max(f.width for f in lines)
+        return min(w, max_w), sum(f.height for f in lines) + self.style.spacing * (len(lines) - 1)
 
     def render(self, w: int, h: int) -> Frame:
         return vstack(self.lines(w, h), gap=self.style.spacing)
 
 @lru_cache(maxsize=4096)
 def _width(value: str, style: TextStyle) -> int:
-    return style.ttf.font.getbbox(value, anchor='lt')[2] + 2 * style.outline if value else 0
+    if not value:
+        return 0
+    runs = style.ttf.runs(value)
+    if len(runs) > 1 or runs and runs[0][0] is not style.ttf:
+        return _runs_width(runs, style.ttf) + 2 * style.outline
+    return style.ttf.font.getbbox(value, anchor='lt')[2] + 2 * style.outline
+
+def _runs_width(runs: list[tuple[TTFFont, str]], base: TTFFont) -> int:
+    cap = _cap(base)
+    return sum(sum(_glyph(f, ch, cap).width + 1 for ch in r) if f.color else round(f.font.getlength(r)) for f, r in runs)
+
+@lru_cache(maxsize=64)
+def _cap(f: TTFFont) -> int:
+    return max(-f.font.getbbox('M', anchor='ls')[1], 1)
+
+@lru_cache(maxsize=1024)
+def _glyph(f: TTFFont, ch: str, h: int) -> Image.Image:
+    '''A color font's glyph, h px tall.'''
+    im = Image.new('RGBA', (f.size * 2, f.size * 2), (0, 0, 0, 0))
+    ImageDraw.Draw(im).text((0, 0), ch, font=f.font, embedded_color=True)
+    if not (box := im.getbbox()):
+        return Image.new('RGBA', (1, h), (0, 0, 0, 0))
+    im = im.crop(box)
+    return im.resize((max(round(im.width * h / im.height), 1), h), Image.LANCZOS)
 
 def _cut(value: str, style: TextStyle, max_w: int) -> str:
     # Longest start of value within max_w.
@@ -270,7 +305,14 @@ def _cut(value: str, style: TextStyle, max_w: int) -> str:
 
 def text(value: str, style: TextStyle = TextStyle(), multiline: bool = False, **kwargs) -> Text:
     # Cached on the colors it resolves to: another palette, another text.
-    return _text(value, (dc_replace(style, **kwargs) if kwargs else style).resolved(), multiline)
+    style = (dc_replace(style, **kwargs) if kwargs else style).resolved()
+    if style.overflow == 'bounce' and style.width > 0 and value:
+        line = dc_replace(style, overflow='visible', width=-1)
+        if _width(value, line) > style.width:
+            # On the frame's tick (scroller.bounced): there's no fs here.
+            from .scroller import bounced
+            return bounced(_text(value, line, False), style.width)
+    return _text(value, style, multiline)
 
 @lru_cache(maxsize=1024)
 def _text(value: str, style: TextStyle, multiline: bool) -> Text:

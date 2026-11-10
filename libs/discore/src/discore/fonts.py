@@ -38,6 +38,8 @@ class TTFFont:
     stroke: int = 0
     # Fonts for the characters it lacks, in order: runs of them on its baseline.
     fallback: tuple['TTFFont', ...] = ()
+    # A color bitmap font (emoji): as a fallback its glyphs are scaled to the line's cap height.
+    color: bool = False
 
     def __post_init__(self):
         if str(self.path).startswith('https://'):
@@ -85,6 +87,8 @@ class TTFFont:
         '''value cut where the font changes: each run in the first of it and its fallbacks that has the glyph.'''
         out = []
         for ch in value:
+            if ch in _selectors:
+                continue
             f = next((f for f in (self, *self.fallback) if f.covers(ch)), self)
             if out and out[-1][0] is f:
                 out[-1] = (f, out[-1][1] + ch)
@@ -93,11 +97,13 @@ class TTFFont:
         return out
 
     def __hash__(self):
-        return hash((self.path, self.size, self.license, self.credit, self.stroke))
+        return hash((self.path, self.size, self.license, self.credit, self.stroke, self.color))
 
     def __repr__(self) -> str:
         return f'TTFFont(path={self.path}, size={self.size})'
 
+# Variation selectors (text / emoji presentation): no glyph of their own.
+_selectors = '\ufe0e\ufe0f'
 # A private-use code point: no font has it, it draws as the missing glyph.
 _missing = '\U0010fffd'
 _covers: dict[tuple, bool] = {}

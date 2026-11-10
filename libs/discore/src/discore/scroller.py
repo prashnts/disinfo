@@ -6,7 +6,7 @@ from typing import Optional
 
 from .elements import Frame, shifted, clipped
 from .layers import rounded_rectangle
-from .data_structures import ScopedInstance
+from .data_structures import ScopedInstance, current_tick
 from .func import uname
 
 class Scroller(metaclass=ScopedInstance):
@@ -24,6 +24,7 @@ class Scroller(metaclass=ScopedInstance):
         pause_duration: float = 2,
         pause_offset: int = 5,
         scrollbar: bool = False,
+        bounce: bool = False,
     ):
         self.size = size
         self.delta = delta
@@ -39,6 +40,9 @@ class Scroller(metaclass=ScopedInstance):
         self.on_target = False
         self.scrollbar = scrollbar
         self.pause_offset = pause_offset
+        # bounce: no lead-in, from the start to the end and back, held pause_duration at each; from the first tick.
+        self.bounce = bounce
+        self._t0 = None
         self._last_target = 0
         self.frame = None
         if not name:
@@ -102,7 +106,25 @@ class Scroller(metaclass=ScopedInstance):
     def _get_scrollbar(self):
         raise NotImplemented
 
+    def _bounce(self, step: float):
+        if self._t0 is None:
+            self._t0 = step
+        span = max(self._get_frame_size() - self.size, 0)
+        px_s, hold = self.delta / self.speed, self.pause_duration
+        move = span / px_s
+        p = (step - self._t0) % (2 * (hold + move)) if span else 0
+        if p < hold:
+            self.pos = 0
+        elif (p := p - hold) < move:
+            self.pos = round(p * px_s)
+        elif (p := p - move) < hold:
+            self.pos = span
+        else:
+            self.pos = round(span - (p - hold) * px_s)
+
     def _tick(self, step: float):
+        if self.bounce:
+            return self._bounce(step)
         delta = step - self.last_step
         prev_pos = self.pos
 
@@ -169,7 +191,7 @@ class HScroller(Scroller):
     def _get_crop_rect(self):
         # HACK!
         if self.static_if_small and self._true_w <= self.size:
-            return (self.size, 0, self.frame.width, self.frame.height)
+            return (0 if self.bounce else self.size, 0, self.frame.width, self.frame.height)
 
         xspan = self.pos + self.size
         return (
@@ -200,6 +222,8 @@ class HScroller(Scroller):
     def _get_frame(self, frame: Frame) -> Frame:
         self._true_w = frame.width
         self._true_h = frame.height
+        if self.bounce:
+            return frame
         f = frame
         w = f.width + self.size
         i = Image.new('RGBA', (w, f.height), (0, 0, 0, 0))
@@ -211,7 +235,7 @@ class VScroller(Scroller):
 
     def _get_crop_rect(self):
         if self.static_if_small and self._true_h <= self.size:
-            return (0, self.size, self.frame.width, self.frame.height)
+            return (0, 0 if self.bounce else self.size, self.frame.width, self.frame.height)
 
         yspan = self.pos + self.size
         return (
@@ -242,8 +266,21 @@ class VScroller(Scroller):
     def _get_frame(self, frame: Frame) -> Frame:
         self._true_w = frame.width
         self._true_h = frame.height
+        if self.bounce:
+            return frame
         f = frame
         h = f.height + self.size
         i = Image.new('RGBA', (f.width, h), (0, 0, 0, 0))
         i.alpha_composite(f.image, (0, self.size))
         return Frame(i, hash=('VScroller.pad', self.size, f.hash), targets=shifted(f.marks, 0, self.size))
+
+
+def bounced(frame: Frame, size: int, tick: Optional[float] = None, vertical: bool = False,
+            speed: float = 1 / 12, hold: float = 2) -> Frame:
+    '''frame in size px (wide, or tall): too long, it slides to its end and back (speed: s a px, hold: s at each end).
+    One scroller per frame (by its hash) in the screen\'s scope, on tick or the frame's (ticking); none: at its start.'''
+    if (tick := current_tick() if tick is None else tick) is None:
+        tick = 0
+    cls = VScroller if vertical else HScroller
+    s = cls(size=size, name=('bounced', frame.hash), speed=speed, pause_duration=hold, bounce=True)
+    return s.set_frame(frame).draw(tick)

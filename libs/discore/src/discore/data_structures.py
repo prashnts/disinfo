@@ -47,6 +47,21 @@ def scope(name):
         _scope.reset(token)
 
 
+_tick = ContextVar('tick', default=None)
+
+def current_tick() -> float | None:
+    '''The tick of the frame being drawn (ticking), None outside one: for what draws without an fs (text).'''
+    return _tick.get()
+
+@contextmanager
+def ticking(tick: float):
+    token = _tick.set(tick)
+    try:
+        yield
+    finally:
+        _tick.reset(token)
+
+
 class UniqInstance(type):
     '''One instance per constructor args, for the whole process (services, connections).'''
     _instances = {}

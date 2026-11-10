@@ -4,7 +4,7 @@ import threading
 from typing import Generic, TypeVar, Callable, Protocol
 
 from discore.elements import Frame, measuring, measuring_draw
-from discore.data_structures import FrameState, scope, current_scope
+from discore.data_structures import FrameState, scope, current_scope, ticking
 from .time import adaptive_delay
 
 T = TypeVar('T')
@@ -44,7 +44,9 @@ def draw_loop(composer: ComposerFn, sleepms: int = 50, use_threads: bool = False
                     shown = now - p['asked'] < 1
                     measured = now - p['measured'] < 1 and now - composed > 5
                     if p['args'] != previous_state and (shown or measured):
-                        with measuring_draw(not shown):
+                        # The thread's own context: the tick of the fs it draws (text bounces on it).
+                        fs = next((a for a in p['args'] if isinstance(a, FrameState)), None)
+                        with measuring_draw(not shown), ticking(fs.tick if fs else time.time()):
                             p['frame'] = composer(*p['args'], **p['kwargs'])
                         previous_state, composed = p['args'], now
 

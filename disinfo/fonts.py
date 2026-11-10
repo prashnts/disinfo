@@ -146,11 +146,21 @@ unifont = TTFFont(
     credit='https://unifoundry.com/unifont.html',
     layout_engine='raqm')
 
+# NOTO COLOR EMOJI
+# > License   OFL v1.1
+# > Source    https://github.com/googlefonts/noto-emoji
+# A bitmap font (109 px only): as a fallback, scaled to the line's cap height. Offline at first start: none.
+try:
+    emoji = (TTFFont('https://raw.githubusercontent.com/googlefonts/noto-emoji/v2.048/fonts/NotoColorEmoji.ttf', 109,
+                     license='OFL', credit='https://github.com/googlefonts/noto-emoji', color=True),)
+except Exception:
+    emoji = ()
+
 # What a font lacks comes from the next one that has it, on the same baseline.
 for f in (bitocra7, microfont_35_reg, tamzen__rs, px_op__r):
-    f.fallback = (fusion8, unifont)
+    f.fallback = (fusion8, *emoji, unifont)
 for f in (cozette, galmuri7, galmuri9, galmuri11_c, px_op__l, s16x8):
-    f.fallback = (unifont,)
+    f.fallback = (*emoji, unifont)
 
 
 class roles:
