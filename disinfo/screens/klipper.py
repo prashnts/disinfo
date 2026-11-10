@@ -489,7 +489,7 @@ def ticker(fs: FrameState, state: PrinterState, view: Frame, h: int) -> Frame:
 
 def limn_body(fs: FrameState, state: PrinterState, h: int) -> Frame:
     # A plotter: no layers or heaters. Small square camera, what it's doing next to it.
-    view = MJPEGStream(state.stream_url).read(h, h) if state.stream_url else None
+    view = MJPEGStream(state.stream_url).read(h, h) if state.stream_url and camera_on(fs, state) else None
     # (item, lines it can take), kept while they fit in h.
     wrapped = lambda value, style, n: (text(value, style, overflow='wrap', max_lines=n, spacing=2), n)
     if state.is_printing:
@@ -516,6 +516,12 @@ def watching(fs: FrameState, state: PrinterState) -> bool:
     since = (fs.now - state.phase_at).total_seconds() if state.phase_at else None
     minutes = error_minutes if state.phase == 'error' else camera_minutes
     return state.is_printing or (state.phase in ('done', 'failed', 'error') and since is not None and since < minutes * 60)
+
+def camera_on(fs: FrameState, state: PrinterState) -> bool:
+    # Streamed only while there's something to watch (not homed and idle), to someone in front of the screen.
+    from ..compositor import should_turn_on_display     # it imports the screens
+    worth = state.is_printing or state.phase == 'busy' or watching(fs, state) or shown.is_pressed(fs, 'printers')
+    return worth and should_turn_on_display(fs)
 
 def composer(fs: FrameState, state: PrinterState):
     # show_printers expands every online printer, otherwise only the ones printing or just done.
@@ -562,10 +568,12 @@ def composer(fs: FrameState, state: PrinterState):
     # Live stream when configured (nothing while it connects), cropped to the prints. The camera snapshot otherwise.
     # The snapshot fetch blocks, so it's never used as a stream fallback.
     if state.stream_url:
-        stream = MJPEGStream(state.stream_url)
-        # Zoomed on the prints while watching, the whole bed otherwise.
-        box = ObjectFinder(state.printer_id).crop(stream, state.tray_color, card_width / h) if watching(fs, state) else fit_box((0, 0, 1, 1), card_width / h)
-        view = stream.read(card_width, h, box)
+        view = None
+        if camera_on(fs, state):
+            stream = MJPEGStream(state.stream_url)
+            # Zoomed on the prints while watching, the whole bed otherwise.
+            box = ObjectFinder(state.printer_id).crop(stream, state.tray_color, card_width / h) if watching(fs, state) else fit_box((0, 0, 1, 1), card_width / h)
+            view = stream.read(card_width, h, box)
     else:
         view = image_from_url(state.thumbnail, resize=(card_width, card_width * 9 // 16), ratio_fn=min)
         view = view.crop_even(vertical=max(view.height - h, 0) // 2) if view else None

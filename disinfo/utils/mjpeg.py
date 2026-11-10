@@ -114,7 +114,8 @@ class MJPEGStream(metaclass=UniqInstance):
         except OSError:
             return
         size_mid = (2 * size[0], 2 * size[1])
-        fitted = img.resize(size_mid).quantize()
+        # Fast octree: Pillow's default median cut took 13-36 ms a jpeg on the server, this 0.5.
+        fitted = img.resize(size_mid).quantize(method=Image.Quantize.FASTOCTREE)
         fitted = fitted.resize(size, resample=Image.Resampling.LANCZOS).convert('RGBA')
         # One hash for the whole stream: it's a live value, transitions shouldn't restart on each frame.
         frame = Frame(fitted, hash=('mjpeg', self.url, width))
