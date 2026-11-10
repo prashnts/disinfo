@@ -32,6 +32,7 @@ def test_hits_matched_to_strikes(monkeypatch):
     monkeypatch.setattr(lightning, 'publish', lambda *a, **k: None)
     monkeypatch.setattr(lightning, 'number', lambda name: 8)
     monkeypatch.setattr(lightning, '_listening', True)
+    monkeypatch.setattr(lightning, '_far', True)
     monkeypatch.setattr(lightning, '_doc', None)
     monkeypatch.setattr(hass, 'get_entities', lambda p: [e(round(now) - 10, 'a'), e(round(now) - 60, 'b')])
     monkeypatch.setattr(lightning, '_hits', [round(now) - 9.6, round(now) - 30])
@@ -49,6 +50,7 @@ def test_noise_without_strikes(monkeypatch):
     monkeypatch.setattr(lightning, 'publish', lambda *a, **k: None)
     monkeypatch.setattr(lightning, 'number', lambda name: 5)
     monkeypatch.setattr(lightning, '_listening', True)
+    monkeypatch.setattr(lightning, '_far', True)
     monkeypatch.setattr(lightning, '_doc', None)
     monkeypatch.setattr(hass, 'get_entities', lambda p: [])
     monkeypatch.setattr(lightning, '_hits', [time.time()])
@@ -78,9 +80,9 @@ def test_storm_brings_the_sky_unless_pressed_since(monkeypatch):
 def test_thunder_comes_after_its_flash(monkeypatch):
     t = 1000.0
     monkeypatch.setattr(lightning, 'state', lambda: LightningState(s=[strike(t, km=3.43)]))
-    assert lightning.rumble(t + 5) == 0
-    assert any(lightning.rumble(t + 10 + k / 25) for k in range(40))
-    assert lightning.rumble(t + 20) == 0
+    assert lightning.rumble(t + 9) == 0         # shown at t + 4: thunder 10 s after that
+    assert any(lightning.rumble(t + 14 + k / 25) for k in range(40))
+    assert lightning.rumble(t + 24) == 0
 
 def test_cells_and_the_one_sensei_hears(monkeypatch):
     now = 5000
@@ -92,3 +94,33 @@ def test_cells_and_the_one_sensei_hears(monkeypatch):
     monkeypatch.setattr(lightning, 'state', lambda: st)
     yaw, fov = lightning.aim(now, 50)
     assert 85 < yaw < 200 and fov <= 140
+
+def test_batches_keep_their_rhythm(monkeypatch):
+    monkeypatch.setattr(lightning, '_lag', {})
+    now = 1000.0
+    shown = [lightning.pace('x', t, now) for t in (994, 995.5, 997)]   # three in one batch, 6 s late
+    assert [round(b - a, 1) for a, b in zip(shown, shown[1:])] == [1.5, 1.5]
+    assert lightning.pace('x', 900, now) == 900                         # a backlog: not flashed
+
+def test_far_feed_bits():
+    assert lightning.geohash(48.8566, 2.3522, 5) == 'u09tv'
+    assert 'blitzortung/1.1/u/0/9/#' in lightning.far_topics()
+    b, km = lightning.great_circle(51.5, -0.12)                         # London
+    assert 320 < b < 335 and 330 < km < 350
+    msg = b'{"lat":1}'
+    pub = lightning.mqtt_packet(0x30, lightning.mqtt_str('t/x') + msg)
+    chunks = iter([pub[:3], pub[3:] + b'\xd0\x00'])
+    sock = NS(recv=lambda n: next(chunks), sendall=lambda b: None)
+    got = lightning.mqtt_packets(sock)
+    assert next(got) == (0x30, lightning.mqtt_str('t/x') + msg)
+    assert next(got) == (0xd0, b'')
+
+def test_flickers_same_everywhere_and_scaled(monkeypatch):
+    now = 5000.0
+    st = LightningState(s=[strike(now - 30 * i, 90, 20) for i in range(20)])
+    cs = lightning.cells(st, now)
+    a = [lightning.flickers(cs, now + k / 25) for k in range(25 * 60)]
+    assert a == [lightning.flickers(cs, now + k / 25) for k in range(25 * 60)]
+    starts = {f['seed'] for fl in a for f in fl}
+    assert 4 * 2 * 0.5 < len(starts) < 4 * 2 * 2                        # 2 strikes a minute, 4 flickers each
+    assert not lightning.flickers(lightning.cells(LightningState(), now), now)
