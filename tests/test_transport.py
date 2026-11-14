@@ -14,7 +14,7 @@ from PIL import Image
 os.environ.setdefault('DI_CONFIG_PATH', '.config.sample.json')
 
 from disinfo import transport
-from disinfo.transport import pack_raw, unpack_raw, pack_ws2, encode, changed_boxes, pack_regions, bounds, REGION, RGBZ, PNG, RGB565Z, JPEG
+from disinfo.transport import pack_raw, unpack_raw, pack_ws2, encode, changed_boxes, pack_regions, bounds, REGION, RGBZ, PNG, RGB565Z, JPEG, MONO
 
 # The client's package imports the matrix hardware: load the module alone.
 _spec = importlib.util.spec_from_file_location(
@@ -56,6 +56,12 @@ def test_rgb565():
     v = np.frombuffer(transport.zlib.decompress(encode(img.tobytes(), img.size, RGB565Z)), '<u2')
     a = np.asarray(img).reshape(-1, 3)
     assert (v >> 11 == a[:, 0] >> 3).all() and ((v >> 5) & 63 == a[:, 1] >> 2).all() and (v & 31 == a[:, 2] >> 3).all()
+
+def test_mono():
+    # lit from half up, rows padded to bytes, the leftmost pixel in the top bit
+    img = picture((12, 3), 2)
+    bits = np.unpackbits(np.frombuffer(encode(img.tobytes(), img.size, MONO), np.uint8).reshape(3, 2), axis=1)[:, :12]
+    assert (bits == (np.asarray(img).max(2) >= 128)).all()
 
 def test_jpeg():
     # baseline (the ESP32's ROM decoder takes no other), close to the picture
@@ -316,6 +322,13 @@ def test_ws2_png(server):
     with client.websocket_connect('/ws2/t.png?fmt=png') as ws:
         receive_frame(ws, f)
     assert same(f.frame, a)
+
+def test_ws2_mono(server):
+    srv, client = server
+    publish(srv, 't.mono', picture((16, 8), 5))
+    with client.websocket_connect('/ws2/t.mono?fmt=mono') as ws:
+        m = next_bytes(ws)
+    assert m[:4] == b'DIF2' and m[20] == MONO and len(m) == 21 + 2 * 8
 
 def test_v1_and_snapshot_from_the_same_frame(server):
     srv, client = server

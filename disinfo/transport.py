@@ -22,8 +22,8 @@ WS2_MAGIC = b'DIF2'
 WS2_HEADER = struct.Struct('<4sIIHHHHB')
 REGION = struct.Struct('<HHHHI')
 TILE = 16
-RGBZ, PNG, RGB565Z, JPEG = 1, 2, 3, 4
-ENCODINGS = {'rgbz': RGBZ, 'png': PNG, 'rgb565z': RGB565Z, 'jpeg': JPEG}
+RGBZ, PNG, RGB565Z, JPEG, MONO = 1, 2, 3, 4, 5
+ENCODINGS = {'rgbz': RGBZ, 'png': PNG, 'rgb565z': RGB565Z, 'jpeg': JPEG, 'mono': MONO}
 JPEG_QUALITY = 95       # no chroma subsampling: the pixel fonts stay sharp; 95: the dials (USB, small frames)
 
 
@@ -87,4 +87,8 @@ def encode(rgb: bytes, size: tuple[int, int], encoding: int) -> bytes:
     if encoding == RGB565Z:
         a = np.frombuffer(rgb, np.uint8).reshape(-1, 3).astype(np.uint16)
         return zlib.compress((((a[:, 0] >> 3) << 11) | ((a[:, 1] >> 2) << 5) | (a[:, 2] >> 3)).astype('<u2').tobytes(), 1)
+    if encoding == MONO:
+        # 1 bit, lit from half up (the VFD): rows of bytes, the leftmost pixel in the top bit. Small: not zipped.
+        a = np.frombuffer(rgb, np.uint8).reshape(size[1], size[0], 3).max(2) >= 128
+        return np.packbits(a, axis=1).tobytes()
     raise ValueError(f'encoding {encoding}')
