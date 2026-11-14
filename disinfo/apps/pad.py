@@ -1,0 +1,104 @@
+'''A screen's touch pad (a Trill Square on an ESPHome display, esphome-disinfo): a pointer, clicks, and a 4 x 4 grid.
+
+The display sends its points over /ws2 ({"pad": [[id, x, y], ...]}, 0..1792 a side, [] lifted); the server passes
+them on (di.pubsub.pad.<screen>). One finger counts (the first). Sliding moves the pointer (relative, a little faster
+when quick); a tap (short, still) clicks where the pointer is while it's out, else presses the grid's key under the
+finger (the grid printed on the pad).
+'''
+import math
+import time
+from dataclasses import dataclass, field
+
+from discore.data_structures import FrameState
+from disinfo.data_structures import AppBaseModel
+from disinfo.drat.app_states import PubSubStateManager, PubSubMessage
+
+SIDE = 1792
+TAP_S = 0.35        # s at most, a tap
+TAP_MOVE = 70       # pad units at most, a tap
+STILL = 40          # pad units before a touch moves the pointer (a tap's wobble doesn't)
+GAIN = 0.11         # px a pad unit, slow; quick moves up to 2.5x
+OUT_S = 8           # s the pointer stays out after it last moved
+
+
+class Pad(AppBaseModel):
+    x: float = 128
+    y: float = 24
+    moved_at: float = 0
+    n: int = 0
+    events: list = []       # [n, kind, payload]: ('click', [x, y]) or ('key', [col, row]), the newest last
+
+
+@dataclass
+class Touch:
+    id: int
+    at: float
+    x: int
+    y: int
+    lx: int
+    ly: int
+    lt: float
+    moved: float = 0
+    moving: bool = False
+
+
+class PadManager(PubSubStateManager[Pad]):
+    model = Pad
+
+    def __init__(self, screen: str, size: tuple[int, int] = (256, 48)):
+        self.screen, self.size = screen, size
+        self.channels = (f'di.pubsub.pad.{screen}',)
+        self.touch: Touch | None = None
+        super().__init__()
+
+    def _uid(self) -> str:
+        return f'{self.__class__.__name__}.{self.screen}'
+
+    def event(self, kind: str, payload: list):
+        s = self.state
+        s.n += 1
+        s.events = [*s.events[-15:], [s.n, kind, payload]]
+
+    def process_message(self, channel: str, data: PubSubMessage):
+        pts, now, s = data.payload.get('pts') or [], time.monotonic(), self.state
+        t = self.touch
+        if not pts:
+            if t and now - t.at <= TAP_S and t.moved <= TAP_MOVE:
+                if now - s.moved_at < OUT_S:
+                    self.event('click', [round(s.x), round(s.y)])
+                else:
+                    self.event('key', [min(3, t.x * 4 // SIDE), min(3, t.y * 4 // SIDE)])
+            self.touch = None
+            return
+        i, x, y = pts[0]
+        if not t or t.id != i:
+            self.touch = Touch(i, now, x, y, x, y, now)
+            return
+        dx, dy, dt = x - t.lx, y - t.ly, max(now - t.lt, 0.005)
+        t.moved += abs(dx) + abs(dy)
+        t.lx, t.ly, t.lt = x, y, now
+        if not t.moving and t.moved < STILL:
+            return
+        t.moving = True
+        k = GAIN * min(2.5, 1 + math.hypot(dx, dy) / dt / 6000)
+        w, h = self.size
+        s.x, s.y = max(0, min(w - 1, s.x + dx * k)), max(0, min(h - 1, s.y + dy * k))
+        s.moved_at = now
+
+
+@dataclass
+class Reader:
+    seen: int = 0
+
+_readers: dict[str, Reader] = {}
+
+def pad(fs: FrameState) -> tuple[Pad, list]:
+    '''The pad's state and its events since this screen last asked.'''
+    s = PadManager(fs.config.name, (fs.config.width, fs.config.height)).get_state(fs)
+    r = _readers.setdefault(fs.config.name, Reader(s.n))
+    new = [e for e in s.events if e[0] > r.seen]
+    r.seen = s.n
+    return s, new
+
+def out(s: Pad) -> bool:
+    return time.monotonic() - s.moved_at < OUT_S
