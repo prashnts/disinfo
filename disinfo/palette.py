@@ -20,6 +20,7 @@ schemes: dict[str, Palette] = {
 profiles: dict[str, dict[str, Any]] = {
     'led': {},
     'amoled': dict(glare=0),
+    'vfd': dict(glare=0),       # lit or not
     'lcd': dict(glare=0, ink2='#3b3e46', fg3='#6a6d74', fg2='#93969c', fg='#c3c5cb', ok='#3fb35f',
                 accent='#eaa53c'),
 }
@@ -32,7 +33,7 @@ bands: dict[str, dict[str, Any]] = {
 }
 band_lux = (10, 275)    # lx: night under, bright over; 30% past it to come back
 apds_lux = 0.014        # the desk's clear counts to Sensei's lux (median, daylight log 2026-10-31)
-by_screen = {'di_pcstate': 'amoled', 'dientry': 'lcd', 'didial': 'lcd', 'disalon_dial': 'lcd'}
+by_screen = {'di_pcstate': 'amoled', 'dientry': 'lcd', 'didial': 'lcd', 'disalon_dial': 'lcd', 'divfd': 'vfd'}
 # A section's tokens over the screen's: with section('aviator').
 sections: dict[str, dict[str, Any]] = {}
 # Runtime: screen name (or '*') -> {'scheme': name, token: value}.

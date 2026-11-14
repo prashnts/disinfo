@@ -14,6 +14,7 @@ from . import aviator
 from . import entry
 from . import note
 from . import dial
+from . import vfd
 
 
 __all__ = [
@@ -30,6 +31,7 @@ __all__ = [
     'dishwasher',
     'washing_machine',
     'dial',
+    'vfd',
     'aviator',
     'note',
     'entry',

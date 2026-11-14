@@ -305,6 +305,8 @@ def compose(fs: FrameState) -> Frame:
             frame = compose_small_frame(fs)
         elif fs.config.name in ('didial', 'disalon_dial'):     # the fridge's, the salon's (on its Pi's USB)
             frame = screens.dial.compose(fs)
+        elif fs.config.name == 'divfd':     # 1 bit: no fade (a jump at half), and its frames all differ (the ticker)
+            return screens.vfd.compose(fs)
         else:
             frame = screen_for(fs.config.name).compose(fs)
         return FadeIn('compose', duration=0.8).mut(frame).draw(fs)
