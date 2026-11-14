@@ -1,0 +1,27 @@
+[project]
+name = "dipanel"
+version = "0.1.0"
+description = "discore on small standalone panels (LED matrices, fake MJPEG cameras): own draw loop, no Redis."
+requires-python = ">=3.11"
+dependencies = [
+    "discore",
+    "numpy",
+    "pillow",
+    "websocket-client>=1.8.0",
+]
+
+[project.optional-dependencies]
+unicorn = ["spidev"]
+
+[project.scripts]
+dipanel-limn = "dipanel.limn.__main__:main"
+
+[tool.uv.sources]
+discore = { path = "../discore", editable = true }
+
+[dependency-groups]
+dev = ["pytest"]
+
+[build-system]
+requires = ["uv_build>=0.13.5,<0.14.0"]
+build-backend = "uv_build"
