@@ -31,6 +31,7 @@ WIDGETS = {
     'smokes': (('smokes',), 600, 900),
     'calendar': (('calendar',), 600, 900),
     'sensors': (('info_sensors',), None, None),
+    'ircam': (('ircam',), None, None),        # the thermal camera's card (the fridge VFD's)
     'news': ((), None, None),
     'twentytwo': ((), None, None),
     'fonts_credit': (('fonts_demo',), None, None),

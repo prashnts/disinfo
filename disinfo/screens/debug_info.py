@@ -129,11 +129,10 @@ def tof_info(fs: FrameState):
     return div(imgs, style=DivStyle(border=1, border_color="#252525", background="#0443048F", radius=2, padding=2))
 
 
-def ir_cam_info(fs: FrameState):
-    telem = TelemetryStateManager(fs.config.name).get_state(fs)
+IRCAM_NODE = 'divfd'     # the thermal camera: the fridge VFD's MLX90640 (always on)
 
-    # if not telem.ircam.enabled:
-    act(fs, 'ircam', 'start', str(fs.tick))
+def ir_cam_info(fs: FrameState, node: str = IRCAM_NODE):
+    telem = TelemetryStateManager(node).get_state(fs)
 
     if not telem.ircam.render:
         return
@@ -231,6 +230,7 @@ def fonts_demo(fs: FrameState):
 
 def widgets(fs: FrameState):
     return [
+        Widget('ircam', ir_cam_info(fs) if shown.up(fs, 'ircam', scheduled=True) else None, priority=20, wait_time=25),
         Widget('info_sensors', info_sensors(fs), priority=20, wait_time=25, style=DivStyle(
             background="#100F1D88",
             padding=3,
