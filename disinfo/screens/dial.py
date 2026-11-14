@@ -44,6 +44,7 @@ C = S // 2
 SS = 3                  # supersampled: smooth circles
 IDLE = 30               # s, then home
 IDLE_SET = 10           # s, a timer being set: dropped
+OFF = 300               # s with no input and no timer: the backlight off (a still clock burns in)
 MODE = 6                # s, the dial lent to pick / adjust
 SYNC = 20               # s, the timers to the dial again, changed or not
 LONG = 0.8              # s, a long press
@@ -114,6 +115,7 @@ class State:
     icons: Sel = field(default_factory=Sel)
     synced: tuple = ()
     synced_at: float = 0
+    asleep: bool = False
 
 states = defaultdict(State)
 
@@ -149,6 +151,8 @@ def touched(fs: FrameState, st: State) -> list[dict]:
 
 
 def go(st: State, view: str):
+    if view not in (*NAMES, 'menu', 'save'):    # e.g. 'start' tapped with no time set
+        return
     if view != st.view:
         st.view, st.opened_at = view, time.monotonic()
     if view in NAMES:
@@ -224,6 +228,9 @@ def handle(fs: FrameState, st: State, shown: list[TimerEntry]):
     d, b, taps = turns(fs, st), button(fs, st), touched(fs, st)
     if d or b or taps:
         st.since = now
+        if st.asleep:               # the first touch or turn only wakes it
+            st.asleep = False
+            return
         if T.mute(shown):           # quiet first: that's all a touch or a turn does then
             return
     if any(t.ringing() for t in shown):
@@ -301,6 +308,11 @@ def handle(fs: FrameState, st: State, shown: list[TimerEntry]):
         go(st, 'timer')
     if st.view != 'home' and now - st.since > IDLE and not st.setting:
         go(st, 'home')
+    live = any(t.left() > -t.tail for t in shown)
+    st.asleep = not live and not st.setting and now - st.since > OFF
+
+def awake(fs: FrameState) -> bool:
+    return not states[fs.config.name].asleep
 
 
 # --- drawing

@@ -30,6 +30,8 @@ from disinfo.utils.hass import get_entity
 
 
 def should_turn_on_display(fs: FrameState) -> bool:
+    if fs.config.name in ('didial', 'disalon_dial'):    # off when idle, not on presence
+        return screens.dial.awake(fs)
     s = RuntimeStateManager().get_state(fs)
     if s.motion_override:
         return True
