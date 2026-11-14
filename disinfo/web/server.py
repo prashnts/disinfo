@@ -517,6 +517,8 @@ async def websocket_v2(websocket: WebSocket, screen: str, fmt: str = 'rgbz', sin
                 _wake(screen)
             if touch := msg.get('touch'):
                 touched(screen, *touch)
+            if (pts := msg.get('pad')) is not None:     # a touch pad's points: the renderer makes a pointer of them
+                publish(f'di.pubsub.pad.{screen}', action='pad', payload={'pts': pts})
             publish_telemetry(screen, msg)
             if msg.get('telemetry') and msg.get('_node'):    # an ESP display's sensors: Home Assistant's too
                 asyncio.create_task(asyncio.to_thread(ha_states.publish, msg['_node'], json.loads(msg['telemetry'])))
