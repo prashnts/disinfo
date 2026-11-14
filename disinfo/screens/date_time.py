@@ -18,6 +18,7 @@ from discore.layouts import hstack, vstack, composite_at
 from discore.text import TextStyle, text
 from discore.transitions import text_slide_in
 from discore.widget import Widget
+from . import days
 
 
 s_date      = TextStyle(color='@fg2', font=fonts.bitocra7)
@@ -182,6 +183,8 @@ def flip_info(fs: FrameState, seconds=True, align='right'):
         _flip_text(fs, t.strftime('%d'), s_date_flip, 'flip-top', together=True, background=bg),
         _flip_text(fs, t.strftime('%b'), s_month, 'flip-top', together=True, background=bg),
     ], gap=0)
+    if days.holiday(t.date()):      # a public holiday: the date's red line
+        mon_day = days.underline(mon_day)
     none_day = _flip_text(fs, t.strftime('%a'), s_day_flip, 'flip-top', week_day_bg, together=True)
     return vstack([mon_day, none_day], gap=2, align=align)
 
