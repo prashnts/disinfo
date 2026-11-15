@@ -3,7 +3,8 @@
 The display sends its points over /ws2 ({"pad": [[id, x, y, size], ...]}, 0..1792 a side, [] lifted); the server
 passes them on (di.pubsub.pad.<screen>). One finger counts: the one followed, else the biggest (ghosts are small).
 Sliding moves the pointer (relative, a little faster when quick); a tap (short, still) clicks where the pointer is
-while it's out, else presses the grid's key under the finger (the grid printed on the pad).
+while it's out, else presses the grid's key under the finger (the grid printed on the pad). A display that moves and
+draws the pointer itself ({"pointer": [x, y]}: no round trip) sets it here; the screen then doesn't draw one.
 '''
 import math
 import time
@@ -28,6 +29,7 @@ class Pad(AppBaseModel):
     x: float = 128
     y: float = 24
     moved_at: float = 0
+    local: bool = False     # the display draws the pointer
     n: int = 0
     events: list = []       # [n, kind, payload]: ('click', [x, y]), ('key', [col, row]) or ('gesture', [name]), newest last
 
@@ -64,6 +66,10 @@ class PadManager(PubSubStateManager[Pad]):
 
     def process_message(self, channel: str, data: PubSubMessage):
         _touched[self.screen] = time.monotonic()
+        if data.action == 'pointer':
+            self.state.x, self.state.y = data.payload['xy']
+            self.state.moved_at, self.state.local = time.monotonic(), True
+            return
         if data.action == 'gesture':     # a hand over the gesture sensor: on to the screen
             self.event('gesture', [data.payload.get('gesture')])
             return
@@ -88,6 +94,8 @@ class PadManager(PubSubStateManager[Pad]):
         if not t.moving and t.moved < STILL:
             return
         t.moving = True
+        if s.local:
+            return
         k = GAIN * min(2.5, 1 + math.hypot(dx, dy) / dt / 6000)
         w, h = self.size
         s.x, s.y = max(0, min(w - 1, s.x + dx * k)), max(0, min(h - 1, s.y + dy * k))

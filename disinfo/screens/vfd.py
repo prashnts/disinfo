@@ -409,7 +409,7 @@ def compose(fs: FrameState) -> Frame:
             if st.view == 'home':
                 st.home_at = p.moved_at
         st.clicks.clear()
-        if pointing:
+        if pointing and not p.local:
             paste(img, POINTER, round(p.x) - 1, round(p.y) - 1)
     if any(t.ringing() for t in shown) and fs.now.microsecond < 500_000:
         img = ImageOps.invert(img.convert('RGB')).convert('RGBA')
