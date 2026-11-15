@@ -19,6 +19,9 @@ TAP_MOVE = 70       # pad units at most, a tap
 STILL = 40          # pad units before a touch moves the pointer (a tap's wobble doesn't)
 GAIN = 0.11         # px a pad unit, slow; quick moves up to 2.5x
 OUT_S = 8           # s the pointer stays out after it last moved
+WAKE_S = 60         # s a touch keeps its screen on (no one in the presence sensors' range)
+
+_touched: dict[str, float] = {}     # screen -> its pad's last touch (monotonic)
 
 
 class Pad(AppBaseModel):
@@ -61,6 +64,7 @@ class PadManager(PubSubStateManager[Pad]):
 
     def process_message(self, channel: str, data: PubSubMessage):
         pts, now, s = data.payload.get('pts') or [], time.monotonic(), self.state
+        _touched[self.screen] = now
         t = self.touch
         if not pts:
             if t and now - t.at <= TAP_S and t.moved <= TAP_MOVE:
@@ -102,3 +106,7 @@ def pad(fs: FrameState) -> tuple[Pad, list]:
 
 def out(s: Pad) -> bool:
     return time.monotonic() - s.moved_at < OUT_S
+
+def woken(screen: str) -> bool:
+    '''Its pad touched lately: the screen stays on.'''
+    return time.monotonic() - _touched.get(screen, -WAKE_S) < WAKE_S

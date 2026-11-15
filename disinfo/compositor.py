@@ -26,6 +26,7 @@ from disinfo.apps.timer import timer_app
 from disinfo.apps.news import news_app
 from disinfo.apps.feeder import feeder_app
 from disinfo.apps.design_demo import design_demo_app
+from disinfo.apps.pad import woken
 from disinfo.utils.hass import get_entity
 
 
@@ -33,7 +34,7 @@ def should_turn_on_display(fs: FrameState) -> bool:
     if fs.config.name in ('didial', 'disalon_dial'):    # off when idle, not on presence
         return screens.dial.awake(fs)
     s = RuntimeStateManager().get_state(fs)
-    if s.motion_override:
+    if s.motion_override or woken(fs.config.name):
         return True
 
     sensors = [get_entity(x) for x in fs.config.presence_sensors]
