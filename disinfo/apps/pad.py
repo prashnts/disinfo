@@ -29,7 +29,7 @@ class Pad(AppBaseModel):
     y: float = 24
     moved_at: float = 0
     n: int = 0
-    events: list = []       # [n, kind, payload]: ('click', [x, y]) or ('key', [col, row]), the newest last
+    events: list = []       # [n, kind, payload]: ('click', [x, y]), ('key', [col, row]) or ('gesture', [name]), newest last
 
 
 @dataclass
@@ -63,8 +63,11 @@ class PadManager(PubSubStateManager[Pad]):
         s.events = [*s.events[-15:], [s.n, kind, payload]]
 
     def process_message(self, channel: str, data: PubSubMessage):
+        _touched[self.screen] = time.monotonic()
+        if data.action == 'gesture':     # a hand over the gesture sensor: on to the screen
+            self.event('gesture', [data.payload.get('gesture')])
+            return
         pts, now, s = data.payload.get('pts') or [], time.monotonic(), self.state
-        _touched[self.screen] = now
         t = self.touch
         if not pts:
             if t and now - t.at <= TAP_S and t.moved <= TAP_MOVE:

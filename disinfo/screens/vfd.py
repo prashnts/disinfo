@@ -8,7 +8,7 @@ drifts a few pixels every few minutes.
 
 The desk, a 90s computer's: the pad's pointer (apps/pad.py) brings it, a menu bar and the apps as icons; a click opens
 an app in a window (a striped title bar, its close box). Left alone a while: home. The grid printed on the pad works
-from home too (GRID): timers, lights, the apps.
+from home too (GRID): timers, lights, the apps. A wave over the APDS-9960 flips through the windows.
 '''
 import random
 import time
@@ -329,6 +329,17 @@ def metro_window(fs: FrameState, ui: Ui, st: State):
 
 WINDOWS = {'timer': ('Timer', timer_window), 'lights': ('Lights', lights_window),
            'weather': ('Weather', weather_window), 'metro': ('Metro', metro_window)}
+VIEWS = ['home', *WINDOWS]
+
+
+def gesture(fs: FrameState, st: State, name: str):
+    '''A hand over the APDS: left/right through home and the apps' windows, up/down home. Near: it only wakes.'''
+    if name in ('left', 'right'):
+        i = VIEWS.index(st.view) if st.view in VIEWS else 0
+        st.view = VIEWS[(i + (1 if name == 'right' else -1)) % len(VIEWS)]
+        sound(fs, st, 'encoder')
+    elif name in ('up', 'down'):
+        st.view = 'home'
 
 
 def home(fs: FrameState, shown: list) -> Image.Image:
@@ -368,6 +379,8 @@ def compose(fs: FrameState) -> Frame:
             key(fs, st, *payload)
         elif kind == 'click':
             st.clicks.append(tuple(payload))
+        elif kind == 'gesture':
+            gesture(fs, st, payload[0])
     pointing = out(p)
     if pointing:
         st.since = now
