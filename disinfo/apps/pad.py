@@ -1,9 +1,9 @@
 '''A screen's touch pad (a Trill Square on an ESPHome display, esphome-disinfo): a pointer, clicks, and a 4 x 4 grid.
 
-The display sends its points over /ws2 ({"pad": [[id, x, y], ...]}, 0..1792 a side, [] lifted); the server passes
-them on (di.pubsub.pad.<screen>). One finger counts (the first). Sliding moves the pointer (relative, a little faster
-when quick); a tap (short, still) clicks where the pointer is while it's out, else presses the grid's key under the
-finger (the grid printed on the pad).
+The display sends its points over /ws2 ({"pad": [[id, x, y, size], ...]}, 0..1792 a side, [] lifted); the server
+passes them on (di.pubsub.pad.<screen>). One finger counts: the one followed, else the biggest (ghosts are small).
+Sliding moves the pointer (relative, a little faster when quick); a tap (short, still) clicks where the pointer is
+while it's out, else presses the grid's key under the finger (the grid printed on the pad).
 '''
 import math
 import time
@@ -77,7 +77,8 @@ class PadManager(PubSubStateManager[Pad]):
                     self.event('key', [min(3, t.x * 4 // SIDE), min(3, t.y * 4 // SIDE)])
             self.touch = None
             return
-        i, x, y = pts[0]
+        p = next((p for p in pts if t and p[0] == t.id), None) or max(pts, key=lambda p: p[3] if len(p) > 3 else 0)
+        i, x, y = p[:3]
         if not t or t.id != i:
             self.touch = Touch(i, now, x, y, x, y, now)
             return
