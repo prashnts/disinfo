@@ -521,6 +521,8 @@ async def websocket_v2(websocket: WebSocket, screen: str, fmt: str = 'rgbz', sin
                 publish(f'di.pubsub.pad.{screen}', action='pad', payload={'pts': pts})
             if g := msg.get('gesture'):    # a gesture sensor's ('left', 'right', 'up', 'down') or 'near': the pad's too
                 publish(f'di.pubsub.pad.{screen}', action='gesture', payload={'gesture': g})
+            if tap := msg.get('tap'):       # its taps, made there
+                publish(f'di.pubsub.pad.{screen}', action='tap', payload={'tap': tap})
             if xy := msg.get('pointer'):    # a pointer the display moves and draws itself
                 publish(f'di.pubsub.pad.{screen}', action='pointer', payload={'xy': xy})
             publish_telemetry(screen, msg)

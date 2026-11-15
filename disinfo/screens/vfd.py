@@ -7,12 +7,17 @@ running timer takes the weather's place, a ringing one flashes the screen. Phosp
 drifts a few pixels every few minutes.
 
 The desk, a 90s computer's: the pad's pointer (apps/pad.py) brings it, a menu bar and the apps as icons; a click opens
-an app in a window (a striped title bar, its close box). Left alone a while: home. The grid printed on the pad works
-from home too (GRID): timers, lights, the apps. A wave over the APDS-9960 flips through the windows.
+an app in a window (a striped title bar, its close box). Left alone a while: home. A wave over the APDS-9960, or two
+fingers swiped on the pad, flips through the windows; two fingers tapped go back.
+
+The pad's printed keys, a tap with the pointer away: a phone's digits (1-9 in the left 3 x 3, 0 under the 8) and six
+soft keys, A B C down the right, L and R beside the 0, Y (yellow) in the corner. While they're in use the screen
+labels the soft keys where they sit on the pad. Digits: a timer's minutes (Y starts it), the lights' numbers in Lights.
 '''
 import random
 import time
 from dataclasses import dataclass, field
+from typing import Callable
 from datetime import timedelta
 
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
@@ -46,13 +51,11 @@ ticker = HScroller(size=W - TAPE_X - 4, name='vfd.ticker', speed=0.03)
 ICONS = {'clear-night': 'weather-night', 'partlycloudy': 'weather-partly-cloudy', 'exceptional': 'alert-circle-outline'}
 PRESETS = (60, 180, 300, 600, 900, 1800)
 
-# The pad's printed grid, rows top down: what a tap does with the pointer away.
-GRID = [
-    [('timer', 60), ('timer', 180), ('timer', 300), ('timer', 600)],
-    [('timer', 900), ('timer', 1800), ('plus', 60), ('stop', 0)],
-    [('light', 0), ('light', 1), ('light', 2), ('light', 3)],
-    [('open', 'timer'), ('open', 'lights'), ('open', 'weather'), ('open', 'metro')],
-]
+# The pad's printed keys, (col, row) from the top left.
+DIGITS = {(c, r): str(r * 3 + c + 1) for r in range(3) for c in range(3)} | {(1, 3): '0'}
+SOFT = {(3, 0): 'A', (3, 1): 'B', (3, 2): 'C', (0, 3): 'L', (2, 3): 'R', (3, 3): 'Y'}
+KEYS_S = 10         # s the soft keys stay labelled after a key
+CELL = (64, 12)     # px, a key's place on the screen: the pad's 4 x 4 over the 256 x 48
 APPS = [('timer', 'Timer', 'timer-outline'), ('lights', 'Lights', 'lightbulb-group'),
         ('weather', 'Weather', 'weather-partly-cloudy'), ('metro', 'Metro', 'subway-variant'),
         ('home', 'Clock', 'clock-outline')]
@@ -81,6 +84,8 @@ class State:
     since: float = 0            # the last input
     home_at: float = 0          # sent home (the clock's icon): the pointer's move then, the desk again on a newer
     events: int = 0             # for the acts' hashes
+    entry: str = ''             # digits typed: a timer's minutes
+    keys_at: float = 0          # the last key
     clicks: list = field(default_factory=list)
 
 states: dict[str, State] = {}
@@ -193,19 +198,85 @@ def switch(fs: FrameState, st: State, i: int):
         HaWS().call_service(service, target={'entity_id': e.entity_id})
         sound(fs, st, 'encoder')
 
-def key(fs: FrameState, st: State, col: int, row: int):
-    kind, arg = GRID[row][col]
-    if kind == 'timer':
-        start(fs, st, arg)
-    elif kind == 'plus':
-        plus(fs, st, arg)
-    elif kind == 'stop':
+def soft(fs: FrameState, st: State) -> dict[str, tuple[str, Callable | None]]:
+    '''What the soft keys do now: their label and action.'''
+    def open_(name: str):
+        def go():
+            st.view = 'home' if st.view == name else name
+        return go
+
+    def home_():
+        st.view = 'home'
+
+    def plus_():
+        plus(fs, st, 60)
+
+    def stop_():
         stop(fs, st)
-    elif kind == 'light':
-        switch(fs, st, arg)
-    elif kind == 'open':
-        st.view = 'home' if st.view == arg else arg
+
+    rs, ringing = running(fs), any(t.ringing() for t in T.timers(fs.tick))
+    keys = {'A': ('timer', open_('timer')), 'B': ('lights', open_('lights')), 'C': ('metro', open_('metro')),
+            'L': ('home', home_) if st.view != 'home' else ('', None),
+            'R': ('+1 min', plus_) if rs else ('weather', open_('weather')),
+            'Y': ('ring off' if ringing else 'stop', stop_) if rs or ringing else ('', None)}
+    if st.entry:
+        def delete():
+            st.entry = st.entry[:-1]
+
+        def clear():
+            st.entry = ''
+
+        def go():
+            start(fs, st, int(st.entry) * 60)
+            st.entry = ''
+        keys |= {'L': ('del', delete), 'R': ('clear', clear), 'Y': (f'start {int(st.entry)}m', go)}
+    return keys
+
+def key(fs: FrameState, st: State, col: int, row: int):
+    st.keys_at = time.monotonic()
+    if (d := DIGITS.get((col, row))) is not None:
+        if st.view == 'lights':
+            switch(fs, st, int(d) - 1 if d != '0' else 9)
+        elif (st.entry or d != '0') and len(st.entry) < 3:
+            st.entry += d
+            sound(fs, st, 'encoder')
+        return
+    _, do = soft(fs, st)[SOFT[(col, row)]]
+    if do:
+        do()
         sound(fs, st, 'encoder')
+
+def back(fs: FrameState, st: State):
+    # two fingers tapped: the number typed gone, else home
+    if st.entry:
+        st.entry = ''
+    else:
+        st.view = 'home'
+    sound(fs, st, 'encoder-')
+
+def keypad(fs: FrameState, st: State, img: Image.Image):
+    '''The soft keys' labels where they sit on the pad (Y lit: it's yellow there); the number typed, or the lights'
+    numbers in the digits' places.'''
+    d, (cw, ch) = ImageDraw.Draw(img), CELL
+    if st.entry or st.view == 'lights':
+        d.rectangle((0, 0, 3 * cw - 1, 3 * ch - 1), fill='#000')
+    if st.entry:
+        paste(img, text(f'{st.entry} min', mid).image, 8, 4)
+        paste(img, text('Y starts the timer', small).image, 8, 26)
+    elif st.view == 'lights':
+        for i, (name, _, _, _, on) in enumerate(toggles()[:9]):
+            box = ((i % 3) * cw, (i // 3) * ch, (i % 3 + 1) * cw - 2, (i // 3 + 1) * ch - 2)
+            d.rectangle(box, fill='#fff' if on else '#000', outline='#fff')
+            paste(img, text(f'{i + 1} {name}', dark if on else small).image, box[0] + 3, box[1] + 2)
+    for (c, r), k in SOFT.items():
+        label, _ = soft(fs, st)[k]
+        if not label:
+            continue
+        box = (c * cw, r * ch, (c + 1) * cw - 1, (r + 1) * ch - 1)
+        lit = k == 'Y'
+        d.rectangle(box, fill='#fff' if lit else '#000', outline='#fff')
+        im = text(label, dark if lit else small).image
+        paste(img, im, box[0] + (cw - im.width) // 2, box[1] + 2)
 
 
 # --- the desk's widgets: drawn as they're hit (a click this frame inside one does it)
@@ -381,6 +452,8 @@ def compose(fs: FrameState) -> Frame:
             st.clicks.append(tuple(payload))
         elif kind == 'gesture':
             gesture(fs, st, payload[0])
+        elif kind == 'back':
+            back(fs, st)
     pointing = out(p)
     if pointing:
         st.since = now
@@ -411,6 +484,10 @@ def compose(fs: FrameState) -> Frame:
         st.clicks.clear()
         if pointing and not p.local:
             paste(img, POINTER, round(p.x) - 1, round(p.y) - 1)
+    if st.entry and now - st.keys_at > IDLE:
+        st.entry = ''
+    if now - st.keys_at < KEYS_S or st.entry:
+        keypad(fs, st, img)
     if any(t.ringing() for t in shown) and fs.now.microsecond < 500_000:
         img = ImageOps.invert(img.convert('RGB')).convert('RGBA')
     return Frame(img)

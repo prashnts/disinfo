@@ -4,7 +4,8 @@ The display sends its points over /ws2 ({"pad": [[id, x, y, size], ...]}, 0..179
 passes them on (di.pubsub.pad.<screen>). One finger counts: the one followed, else the biggest (ghosts are small).
 Sliding moves the pointer (relative, a little faster when quick); a tap (short, still) clicks where the pointer is
 while it's out, else presses the grid's key under the finger (the grid printed on the pad). A display that moves and
-draws the pointer itself ({"pointer": [x, y]}: no round trip) sets it here; the screen then doesn't draw one.
+draws the pointer itself ({"pointer": [x, y]}: no round trip) sets it here; the screen then doesn't draw one. Its taps
+too ({"tap": [x, y, fingers, pointing]}, a boop there at once): two fingers go back.
 '''
 import math
 import time
@@ -19,7 +20,7 @@ TAP_S = 0.35        # s at most, a tap
 TAP_MOVE = 70       # pad units at most, a tap
 STILL = 40          # pad units before a touch moves the pointer (a tap's wobble doesn't)
 GAIN = 0.11         # px a pad unit, slow; quick moves up to 2.5x
-OUT_S = 8           # s the pointer stays out after it last moved
+OUT_S = 4           # s the pointer stays out after it last moved (the display's own: 4 s too)
 WAKE_S = 60         # s a touch keeps its screen on (no one in the presence sensors' range)
 
 _touched: dict[str, float] = {}     # screen -> its pad's last touch (monotonic)
@@ -31,7 +32,7 @@ class Pad(AppBaseModel):
     moved_at: float = 0
     local: bool = False     # the display draws the pointer
     n: int = 0
-    events: list = []       # [n, kind, payload]: ('click', [x, y]), ('key', [col, row]) or ('gesture', [name]), newest last
+    events: list = []       # [n, kind, payload]: click [x, y], key [col, row], gesture [name], back []; newest last
 
 
 @dataclass
@@ -70,13 +71,23 @@ class PadManager(PubSubStateManager[Pad]):
             self.state.x, self.state.y = data.payload['xy']
             self.state.moved_at, self.state.local = time.monotonic(), True
             return
-        if data.action == 'gesture':     # a hand over the gesture sensor: on to the screen
+        if data.action == 'tap':
+            x, y, fingers, pointing = data.payload['tap']
+            self.state.local = True
+            if fingers >= 2:
+                self.event('back', [])
+            elif pointing:
+                self.event('click', [round(self.state.x), round(self.state.y)])
+            else:
+                self.event('key', [min(3, x * 4 // SIDE), min(3, y * 4 // SIDE)])
+            return
+        if data.action == 'gesture':     # a hand over the gesture sensor, two fingers on the pad: on to the screen
             self.event('gesture', [data.payload.get('gesture')])
             return
         pts, now, s = data.payload.get('pts') or [], time.monotonic(), self.state
         t = self.touch
         if not pts:
-            if t and now - t.at <= TAP_S and t.moved <= TAP_MOVE:
+            if t and not s.local and now - t.at <= TAP_S and t.moved <= TAP_MOVE:     # the display's taps: its own
                 if now - s.moved_at < OUT_S:
                     self.event('click', [round(s.x), round(s.y)])
                 else:
