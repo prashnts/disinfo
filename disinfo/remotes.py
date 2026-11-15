@@ -68,7 +68,7 @@ def act(action: str, value, remote: dict):
         from disinfo.apps import timer
         what, _, secs = rest.partition('.')
         secs = int(secs or 60)
-        ts = timer.timers(time.time())
+        ts = timer.timers(time.time(), 'remotes')
         if what == 'add' and ts:
             timer.shift(ts[0], secs)
         elif what in ('add', 'start'):
@@ -208,7 +208,7 @@ def state(keys: list[str], remote: dict | None = None) -> dict:
             out[k] = f'{float(e.state):.1f}°' if e and e.state not in ('unknown', 'unavailable') else ''
         elif k == 'timer.next':
             from disinfo.apps import timer
-            ts = timer.timers(time.time())
+            ts = timer.timers(time.time(), 'remotes')
             out[k] = timer.over(ts[0]) if ts else ''
     return out
 

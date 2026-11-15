@@ -128,7 +128,7 @@ def controls(fs: FrameState, width: int, ncols: int = 3) -> Frame:
         buttons.append(control(fs, name, {'service': service, 'target': {'entity_id': e.entity_id}}, on, mdi, kind,
                                outline=service == 'homeassistant.toggle' and not on, hold=HOLD if service.endswith('.press') else 0))
     # The timers: the soonest one's time left (or since it was done), a tap for the sheet.
-    live = [t for t in T.timers(fs.tick) if t.left() > -t.tail]
+    live = [t for t in T.timers(fs.tick, fs.config.name) if t.left() > -t.tail]
     soonest = min(live, key=lambda t: t.left()) if live else None
     buttons.append(control(fs, soonest and T.over(soonest), {'screen': fs.config.name, 'open': 1},
                            bool(soonest) or sheets[fs.config.name][0] > 0, 'timer-outline', 'pill', act='timer'))
@@ -150,7 +150,7 @@ def timer_sheet(fs: FrameState) -> Frame | None:
     # Its taps first (the pill's too), then the sheet if open: the time and its chips, the known timers, the running
     # ones (held: cancelled). Anything ringing: open, and a touch anywhere mutes it.
     sh, now = sheets[fs.config.name], time.monotonic()
-    shown = T.timers(fs.tick)
+    shown = T.timers(fs.tick, fs.config.name)
     for p in T.taps(fs):
         sh[0] = now
         if T.mute(shown) or p.get('mute'):
@@ -243,7 +243,7 @@ def compose(fs: FrameState) -> Frame:
     canvas = composite_at(twenty_two(fs), canvas, 'mm')
     if (sheet := timer_sheet(fs)):
         canvas = composite_at(sheet, canvas, 'mm')
-    if any(t.ringing() for t in T.timers(fs.tick)):
+    if any(t.ringing() for t in T.timers(fs.tick, fs.config.name)):
         canvas = Frame(canvas.image, hash=canvas.hash, targets=(*canvas.targets, Target(0, 0, w, h, 'timer', {'screen': fs.config.name, 'mute': 1})))
     if holding(fs):
         # Its thickness pulses, k to 2k, once a second.

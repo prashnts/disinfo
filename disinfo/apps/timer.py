@@ -92,9 +92,11 @@ def index() -> list[str]:
         _seeded.append(True)
     return [pk.decode() for pk in db.smembers(INDEX)]
 sounded = defaultdict(set)    # screen -> (pk, what) the buzzer had
+LOCAL = {'divfd'}             # screens whose timers stay theirs: shown and rung there only (the fridge's)
+MUTED_S = 30                  # s a muted timer stays once done
 
-def timers(tick: float) -> list[TimerEntry]:
-    '''The timers there, the newest first.'''
+def timers(tick: float, screen: str | None = None) -> list[TimerEntry]:
+    '''The timers there, the newest first; a screen's: without the ones another LOCAL screen set.'''
     if tick - _pks[0] > 1:
         _pks[:] = tick, index()
     out = []
@@ -105,6 +107,8 @@ def timers(tick: float) -> list[TimerEntry]:
             db.srem(INDEX, pk)
             _pks[0] = 0
     again(out)
+    if screen is not None:
+        out = [t for t in out if t.origin not in LOCAL or t.origin == screen]
     return sorted(out, key=lambda t: -t.created)
 
 def start(duration: int, label: str = 'T', icon: str = 'timer-outline', origin: str = '', repeat: int = 0) -> TimerEntry:
@@ -148,11 +152,12 @@ def shift(t: TimerEntry, secs: int):
     t.expire(left + t.tail + 5)
 
 def mute(shown: list[TimerEntry]) -> bool:
-    '''Mutes the ringing ones, everywhere: True if one was.'''
+    '''Mutes the ringing ones, everywhere (gone MUTED_S once done): True if one was.'''
     ringing = [t for t in shown if t.ringing()]
     for t in ringing:
         t.muted = 1
         t.save()
+        t.expire(round(max(t.left(), 0)) + MUTED_S)
     return bool(ringing)
 
 def melody(duration: int) -> str:
@@ -276,7 +281,7 @@ def timer_view(fs: FrameState):
         if encoder_pos == 0:
             state.duration = 0
             state.mode = 'idle'
-        elif mute(timers(fs.tick)):
+        elif mute(timers(fs.tick, fs.config.name)):
             pass        # a turn while one rings: quiet
         else:
             if (encoder.updated_at - state.last_encoder_at) > 0.5:
@@ -344,7 +349,7 @@ def timer_view(fs: FrameState):
         rows.append(display(max(state.duration, 0)))
 
 
-    shown = sorted(timers(fs.tick), key=lambda t: t.left())
+    shown = sorted(timers(fs.tick, fs.config.name), key=lambda t: t.left())
     for timer in shown:
         rows.append(timecard(timer))
     ring(fs, shown)

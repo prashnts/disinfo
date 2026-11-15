@@ -157,7 +157,7 @@ def trains(fs: FrameState) -> list[str]:
     return items
 
 def running(fs: FrameState) -> list[T.TimerEntry]:
-    return sorted((t for t in T.timers(fs.tick) if t.left() > -t.tail), key=lambda t: t.left())
+    return sorted((t for t in T.timers(fs.tick, fs.config.name) if t.left() > -t.tail), key=lambda t: t.left())
 
 def news(fs: FrameState) -> list[str]:
     '''The ticker's items: the trains one can still catch, the timers.'''
@@ -187,7 +187,7 @@ def plus(fs: FrameState, st: State, secs: int):
 
 def stop(fs: FrameState, st: State):
     # the ringing ones muted, else the soonest one gone
-    if not T.mute(T.timers(fs.tick)) and (rs := running(fs)):
+    if not T.mute(T.timers(fs.tick, fs.config.name)) and (rs := running(fs)):
         T.cancel(rs[0].pk)
     sound(fs, st, 'encoder-')
 
@@ -214,7 +214,7 @@ def soft(fs: FrameState, st: State) -> dict[str, tuple[str, Callable | None]]:
     def stop_():
         stop(fs, st)
 
-    rs, ringing = running(fs), any(t.ringing() for t in T.timers(fs.tick))
+    rs, ringing = running(fs), any(t.ringing() for t in T.timers(fs.tick, fs.config.name))
     keys = {'A': ('timer', open_('timer')), 'B': ('lights', open_('lights')), 'C': ('metro', open_('metro')),
             'L': ('home', home_) if st.view != 'home' else ('', None),
             'R': ('+1 min', plus_) if rs else ('weather', open_('weather')),
@@ -404,13 +404,15 @@ VIEWS = ['home', *WINDOWS]
 
 
 def gesture(fs: FrameState, st: State, name: str):
-    '''A hand over the APDS: left/right through home and the apps' windows, up/down home. Near: it only wakes.'''
+    '''A hand over the APDS: left/right through home and the apps' windows, up/down home. Near: the soft keys shown.'''
     if name in ('left', 'right'):
         i = VIEWS.index(st.view) if st.view in VIEWS else 0
         st.view = VIEWS[(i + (1 if name == 'right' else -1)) % len(VIEWS)]
         sound(fs, st, 'encoder')
     elif name in ('up', 'down'):
         st.view = 'home'
+    elif name == 'near':        # a hand coming: what the keys do, before it taps
+        st.keys_at = time.monotonic()
 
 
 def home(fs: FrameState, shown: list) -> Image.Image:
@@ -462,7 +464,7 @@ def compose(fs: FrameState) -> Frame:
     if st.view != 'home' and now - st.since > IDLE:
         st.view = 'home'
 
-    shown = T.timers(fs.tick)
+    shown = T.timers(fs.tick, fs.config.name)
     T.ring(fs, shown)
     if st.view == 'home':
         st.clicks.clear()

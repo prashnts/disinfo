@@ -651,7 +651,7 @@ def opening(fs: FrameState, st: State, page: Frame) -> Frame:
 
 def compose(fs: FrameState) -> Frame:
     st = states[fs.config.name]
-    shown = timers(fs.tick)
+    shown = timers(fs.tick, fs.config.name)
     handle(fs, st, shown)
     sync(fs, st, shown)
     match st.view:
