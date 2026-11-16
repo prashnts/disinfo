@@ -158,6 +158,12 @@ class Config(AppBaseModel):
     lightning_distance: str = 'sensor.sensei_sensei_distance_storm'
     lightning_energy: str = 'sensor.sensei_sensei_lightning_energy'
     daylight_lamps: list[str] = ['light.ikea_driver_study_desk_left', 'light.ikea_driver_study_desk_right', 'light.ikea_e27_study_desklamp']
+    # The window from the back of the room (the fridge's APDS: r, g, b, clear counts): the sky's light, the sun on it
+    # only at dawn; the kitchen's lamps taken off like the desk's.
+    daylight_far: list[str] = ['sensor.vfd_matrix_vfd_red', 'sensor.vfd_matrix_vfd_green', 'sensor.vfd_matrix_vfd_blue',
+                               'sensor.vfd_matrix_vfd_light']
+    daylight_far_lamps: list[str] = ['light.ikea_driver_kitchen_spots', 'light.ikea_driver_kitchen_counter',
+                                     'light.ikea_driver_kitchen_sink', 'light.hue_white_lamp_1']
     # The day's cigarettes (screens/smokes.py): from the study's PM2.5, on these screens while smokes_home is home
     # and none of smokes_away is. Off till smokes_home is set (in the local config).
     smokes_pm25: str = 'sensor.ikea_vindstyrka_0x01_pm25'

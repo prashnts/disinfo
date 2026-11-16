@@ -402,9 +402,11 @@ def test_daylight(monkeypatch):
     import time
     import numpy as np
     from disinfo.screens.aviator import daylight as d
+    monkeypatch.setattr(d.app_config, 'daylight_lamps', ['a', 'b', 'c'])
+    monkeypatch.setattr(d.app_config, 'daylight_far_lamps', ['f'])
     # The sun up at noon today, so the bearing is in the envelope.
     now = time.time() - time.time() % 86400 + 12 * 3600
-    sky = lambda t, k: np.array([0.3, 0.33, 0.37, 1]) * max(0, np.sin(np.radians(d.sun_at(t)[0]))) * 20000 * k
+    sky = lambda t, k: np.array([0.3, 0.33, 0.37, 1]) * max(0, np.sin(np.radians(d.sun_at(t)[0]))) * 60000 * k
     lamp = np.array([300, 250, 200, 800])
     rnd = np.random.default_rng(1)
     rows = []
@@ -412,21 +414,22 @@ def test_daylight(monkeypatch):
         t, on = now - i * 60, int(rnd.choice([0, 255]))
         rows.append([t, None, 0, *(sky(t, 1 if i // 600 % 2 else 0.2) + on / 255 * lamp + 40).tolist(), on, 0, 0])
     # The lamps come off the desk's counts: learnt at night, whatever the day did.
-    coef = d.lamp_model(rows)
+    coef = d.lamp_model(rows, 'desk')
     assert coef[1] == pytest.approx(lamp, abs=1) and coef[0] == pytest.approx(40, abs=1)
-    day = [(r[0], x[3]) for r in rows if (x := d.desk_daylight(r, coef)) is not None]
+    fit = {'coef': coef.tolist(), 'sig': None}
+    day = [(r[0], x[3]) for r in rows if (x := d.room_daylight(r, 'desk', fit)) is not None]
     # A lamp Home Assistant doesn't know of: its colour gives it away.
-    sig = d.signatures(rows)
+    sig = d.signatures(rows, 'desk')
     assert sig and sig['lamp'][0] > sig['day'][0]
     # One left on all day: the day's colour from the hours it's a small share of the light.
     on = [[*r[:3], *(np.array(r[3:7]) + 0.5 * lamp).tolist(), r[7], 0, 128] for r in rows]
-    assert d.signatures(on) is None
-    sig_on = d.signatures(on, d.lamp_model(on))
+    assert d.signatures(on, 'desk') is None
+    sig_on = d.signatures(on, 'desk', d.lamp_model(on, 'desk'))
     assert sig_on and sig_on['day'] == pytest.approx([0.3, 0.33, 0.37, 1], abs=0.01)
     row = [now, None, 0, *(sky(now, 1) + 40 + 0.7 * lamp).tolist(), 0, 0, 0]
-    assert d.desk_daylight(row, coef)[3] > sky(now, 1)[3] + 400
-    assert d.desk_daylight(row, coef, sig)[3] == pytest.approx(sky(now, 1)[3], rel=0.05)
-    envs = {'sensei': None, 'desk': d.envelope(*zip(*day)), 'coef': coef.tolist(), 'rb': None}
+    assert d.room_daylight(row, 'desk', fit)[3] > sky(now, 1)[3] + 400
+    assert d.room_daylight(row, 'desk', {**fit, 'sig': sig})[3] == pytest.approx(sky(now, 1)[3], rel=0.05)
+    envs = {'sensei': None, 'desk': {**fit, 'env': d.envelope(*zip(*day)), 'rb': None}}
     model = {'at': now, 'cloud_cover': 50, 'cloud_cover_low': 50, 'cloud_cover_mid': 0, 'cloud_cover_high': 0,
              'shortwave_radiation': 400, 'direct_radiation': 0}
     at = lambda k: d.estimate([[now - i * 60, None, 0, *(sky(now - i * 60, k) + 40 + lamp).tolist(), 255, 0, 0] for i in range(15)],
@@ -441,6 +444,26 @@ def test_daylight(monkeypatch):
     assert at(0.05)['sun'] < 0.2 and at(0.05)['cloud'] > 0.8
     assert at(0.001)['source'] == 'shutter' and at(0.001)['cloud'] is None
     assert d.estimate([], envs, model, now - 12 * 3600)['source'] == 'night'
+
+    # The far sensor sees the sky alone: a tenth of the clear sun on the desk, grey day or not. Grey days (kt 0.2) the
+    # desk sees twice it, clear ones (kt 0.8) ten times.
+    rows = []
+    for i in range(4 * 1440):
+        t, clear = now - i * 60, i // 600 % 2
+        rows.append([t, None, 0, *(sky(t, 1 if clear else 0.2) + 40).tolist(), 0, 0, 0, *(sky(t, 0.1) + 20).tolist(), 0,
+                     0.8 if clear else 0.2])
+    monkeypatch.setattr(d.app_config, 'aviator_window', (0, 360))
+    envs = {'sensei': None, 'desk': d.room_fit(rows, 'desk'), 'far': d.room_fit(rows, 'far')}
+    envs['split'] = d.sun_split(rows, envs['desk'], envs['far'])
+    i = round(d.sun_at(now)[1] / d.az_step) % (360 // d.az_step)
+    assert envs['split']['grey'][i] == pytest.approx(0.3, abs=0.02) and envs['split']['clear'][i] == pytest.approx(1, abs=0.02)
+    at = lambda k, f: d.estimate([[now - i * 60, None, 0, *(sky(now - i * 60, k) + 40).tolist(), 0, 0, 0,
+                                   *(sky(now - i * 60, f) + 20).tolist(), 0, None] for i in range(15)], envs, None, now)
+    assert at(1, 0.1)['split'] == 1 and at(0.2, 0.1)['split'] == 0
+    assert at(0.5, 0.1)['split'] == pytest.approx(0.57, abs=0.03)
+    # Dark by the desk and not by the far window: the study's shutter. Dark by both: the cloud.
+    assert at(0.005, 0.1)['source'] == 'shutter'
+    assert at(0.005, 0.005)['source'] == 'light' and at(0.005, 0.005)['dark'] == 1
 
 
 def test_clouds_without_the_satellite(monkeypatch):
