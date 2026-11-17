@@ -93,7 +93,7 @@ class LimnView:
     def __init__(self):
         self.sign = (None, -1e9, None)             # kind, since, previous kind
         self.key = (None, None, -1e9)             # angle from, to (deg), since
-        self.touches, self.touch_at = None, -1e9
+        self.touches, self.touch_at, self.held = None, -1e9, False
         self.grams = 0.0
         self.page = (None, None, -1e9)            # key, render, since
         self.prev: Page | None = None
@@ -262,10 +262,11 @@ class LimnView:
         if not lit or not lit.get('connected'):
             px[LOAD_H - 1, LOAD_X] = np.multiply(S.GREY, 0.3)
             return False
-        n = lit.get('touches')
-        if lit.get('touch') or (self.touches is not None and n is not None and n != self.touches):
+        n, held = lit.get('touches'), bool(lit.get('touch'))
+        # a new touch flashes once (the counter, else the flag's rising edge); held, it stays lit on top
+        if (n is not None and self.touches is not None and n != self.touches) or (held and not self.held):
             self.touch_at = t
-        self.touches = n
+        self.touches, self.held = n, held
         g = max(0.0, lit.get('grams') or 0.0)
         self.grams += (g - self.grams) * 0.35
         level = LOAD_H * math.log1p(self.grams / 8) / math.log1p(600 / 8)       # 8 g a pixel up, 600 g full
@@ -273,7 +274,9 @@ class LimnView:
         for j in range(LOAD_H):
             a = min(1.0, max(0.0, level - j))
             col[LOAD_H - 1 - j] = mix(S.DIM, mix(S.AMBER, S.YELLOW, j / (LOAD_H - 1)), a * 0.85)
-        if lit.get('armed') and level < LOAD_H - 1:
+        if held:
+            col[0] = S.WARM
+        elif lit.get('armed') and level < LOAD_H - 1:
             col[0] = np.multiply(S.BLUE, 0.35)
         taring = bool(lit.get('taring'))
         if taring:

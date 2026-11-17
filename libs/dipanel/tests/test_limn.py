@@ -74,3 +74,11 @@ def test_klipper_down_scrolls_its_message():
     px, _ = view(LimnState(klipper='shutdown', error='MCU lost'), 1.0)
     assert view.page[0] == ('down', 'MCU lost') and px[STAGE_Y:].any()
     assert px[2, 0, 0] > 4 * px[2, 0, 1]                    # the red octagon
+
+
+def test_a_held_touch_flashes_once():
+    view = LimnView()
+    lit = {'connected': True, 'grams': 30.0, 'touch': True}
+    for k in range(60):
+        px, moving = view(LimnState(lit=lit), k / 10)
+    assert not moving and px[0, 15].sum() > 1 and not px[8].any()
