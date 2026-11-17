@@ -4,10 +4,11 @@
     SSSSSSS.KKKKK.LL      amber look here / it waits on you; rounded box fine (green), busy (blue,
     SSSSSSS.KKKKK.LL      its edge marching), plotting (it fills)
     SSSSSSS.KKKKK.LL   K  the key as built: the pinion's dowel in the plate's slot, along it open
-    SSSSSSS.KKKKK.LL      (teal), turned 90° anticlockwise across it locked (gold), grey not known
+    SSSSSSS.KKKKK.LL      (teal), turned 90° anticlockwise across it locked (gold), grey not known; gone
+                          once unchanged for KEY_REST s, back when it turns
     SSSSSSS.......LL   L  the head's load cell: force up the columns; an arrow down on a touch, a dot
     XXXXX.YYYYY.ZZZZ      scanning while it tares, a blue tip armed, warm on top while touching
-    .HH.HH.HH.HH.HH.   X Y Z  where the head is, a dot on each track (Z: right the nearer the paper)
+    ................   X Y Z  where the head is, a dot on each track (Z: right the nearer the paper)
     RRRRRRRRRRRRRRRR   H  holders 41-45: warm a pen home, green picked (amber: tag not read),
     PPPPPPPPPPPPPPPP      blue the change's target, red failed, dim missing, amber to red drying
     ...                R  the rail: marches while busy, fills with a plot's progress, a touch ripples it,
@@ -35,13 +36,14 @@ from .draw import arc, blink, breathe, ease, grid, layer, mix, over, segment, sm
 W = H = 16
 KEY_BOX = (8, 0, 5)         # x, y, size
 LOAD_X, LOAD_H = 14, 6      # 2 columns
-POS_ROW, HOLDER_ROW, RAIL_ROW = 6, 7, 8
+POS_ROW, RAIL_ROW = 6, 8
 POS_TRACKS = ((0, 5), (6, 5), (12, 4))     # x, length: X, Y, Z
 STAGE_Y, STAGE_H = 9, 7
 TOOLS = (41, 42, 43, 44, 45)
 SLIDE = 0.35                # s a page slides in
 SIGN_FADE = 0.3
 KEY_TURN = 0.8              # s the dowel takes to turn
+KEY_REST, KEY_FADE = 60.0, 2.0     # s a known key shows unchanged, then fades out
 SCROLL = 18.0               # px/s, text going by
 TOUCH_SHOW = 0.7            # s the touch arrow shows
 IDLE_AFTER = 300.0          # s calm and unchanged before only the sign stays
@@ -135,7 +137,6 @@ class LimnView:
         moving |= self._key(px, s, t)
         moving |= self._load(px, s, t)
         moving |= self._pos(px, s)
-        moving |= self._holders(px, s, leds, t)
         moving |= self._rail(px, s, leds, kind, t)
         moving |= self._stage(px, s, leds, t)
         # Idle: only the sign, dimmed
@@ -230,11 +231,11 @@ class LimnView:
             sign(S.TRIANGLE, (S.AMBER, S.ORANGE, S.RED)[n - 1], 0.45 + 0.55 * blink(t, (1.2, 0.8, 0.4)[n - 1]))
             return img, True
         # warn: yellow, the default warning; the rest amber: look here, it waits on you
-        looks = {'warn': (S.YELLOW, 1.6), 'attention_fast': (S.AMBER, 0.3), 'attention': (S.AMBER, 0.6),
+        looks = {'warn': (S.WARN, 0), 'attention_fast': (S.AMBER, 0.3), 'attention': (S.AMBER, 0.6),
                  'attention_slow': (S.AMBER, 1.2), 'waiting': (S.AMBER, 0), 'prompt': (S.AMBER, 0)}
         if kind in looks:
             color, period = looks[kind]
-            level = 0.45 + 0.55 * blink(t, period, 0.65) if period else breathe(t, 2.0, 0.45)
+            level = 0.45 + 0.55 * blink(t, period, 0.65) if period else breathe(t, 2.4 if kind == 'warn' else 2.0, 0.45)
             sign(S.TRIANGLE, np.multiply(color, 0.85), level)
             return img, True
         busy = {'busy_approach': (S.BLUE, 9), 'busy_engage': (S.BLUE, 16), 'busy_leave': (S.BLUE, -11),
@@ -274,8 +275,8 @@ class LimnView:
     def _key(self, px, s: LimnState, t: float) -> bool:
         want = {'locked': -90.0, 'unlocked': 0.0}.get(s.key, -45.0)
         a0, a1, since = self.key
-        if a1 is None:
-            a0 = a1 = want
+        if a1 is None:          # shown from the start, no turn nor flash
+            a0, a1, since = want, want, t - KEY_TURN - 0.4
         angle = a0 + (a1 - a0) * ease((t - since) / KEY_TURN)
         if want != a1:          # turns from wherever it is
             a0, a1, since = angle, want, t
@@ -295,8 +296,10 @@ class LimnView:
         flash = max(0.0, 1 - (t - since - KEY_TURN) / 0.4) if t - since > KEY_TURN else 0.0
         bar = segment(x, y, (c - d[0], c - d[1]), (c + d[0], c + d[1]), 1.0)
         over(img, bar, 0, 0, np.clip(color * (0.8 + 0.6 * flash), 0, 1))
-        px[y0:y0 + n, x0:x0 + n] = img
-        return u < 1 or flash > 0
+        rest = t - since - KEY_TURN - KEY_REST
+        gone = min(1.0, max(0.0, rest / KEY_FADE)) if s.key else 0.0
+        px[y0:y0 + n, x0:x0 + n] = img * (1 - gone)
+        return u < 1 or flash > 0 or 0 < gone < 1
 
     # The load cell (limn.lit)
     def _load(self, px, s: LimnState, t: float) -> bool:
@@ -345,32 +348,6 @@ class LimnView:
             a = np.clip(1 - np.abs(i - min(1.0, max(0.0, p)) * (n - 1)), 0, 1)[:, None]
             px[POS_ROW, x0:x0 + n] = np.asarray(S.DIM) * 0.6 * (1 - a) + np.multiply(S.AXES[axis], 0.7) * a
         return False
-
-    # The holders
-    def _holders(self, px, s: LimnState, leds: dict, t: float) -> bool:
-        moving = False
-        b = s.buttons
-        docking = bool(b) and b.mode == 'dock'
-        for i, tool in enumerate(TOOLS):
-            x = 1 + 3 * i
-            state, digit = leds.get(f'holder_{tool}'), leds.get(f'ui_tool_{tool}')
-            if docking and b.pad == i + 1:
-                c, w = S.BLUE, 2
-            elif docking and state == 'occupied':
-                c, w = np.multiply(S.BLUE, breathe(t, 1.6, 0.25)), 2
-            elif digit == 'target' and state != 'error':
-                c, w = np.multiply(S.BLUE, breathe(t, 1.2, 0.3)), 2
-            elif state == 'carried':
-                c, w = (np.multiply(S.GREEN, 0.6), 2) if s.tag_ok else (np.multiply(S.AMBER, breathe(t, 3, 0.4)), 2)
-            elif state in S.HOLDER:
-                color, period = S.HOLDER[state]
-                c = np.multiply(color, blink(t, period, 0.6) if period else 1.0)
-                w = 1 if state in ('missing', 'unknown') else 2
-            else:
-                continue
-            moving |= docking or digit == 'target' or state == 'carried' or bool(S.HOLDER.get(state, (0, 0))[1])
-            px[HOLDER_ROW, x:x + w] = c
-        return moving
 
     # The rail: a pad's hold, a plot's progress, else a march while busy; a touch ripples it
     def _rail(self, px, s: LimnState, leds: dict, kind: str, t: float) -> bool:

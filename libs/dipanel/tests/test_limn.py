@@ -2,7 +2,7 @@ import numpy as np
 
 from dipanel.limn import LimnView, LimnState, fake
 from dipanel.limn.draw import text
-from dipanel.limn.view import HOLDER_ROW, RAIL_ROW, STAGE_Y, KEY_BOX
+from dipanel.limn.view import RAIL_ROW, STAGE_Y, KEY_BOX
 
 
 def test_every_scenario_draws():
@@ -34,6 +34,8 @@ def test_key_turns_anticlockwise_from_the_slot():
     assert open_[2].sum() > open_[:, 2].sum()               # along the slot (horizontal)
     assert locked[:, 2].sum() > locked[2].sum()             # across it
     assert key(mid)[0, 4] > key(mid)[0, 0]                  # anticlockwise: the right end goes up
+    assert not key(view(LimnState(key='locked'), 70.0)[0]).any()             # at rest: gone
+    assert key(view(LimnState(key='unlocked'), 70.5)[0]).any()               # turns: back
 
 
 def test_touch_brings_an_arrow_down_and_ripples_the_rail():
@@ -47,13 +49,12 @@ def test_touch_brings_an_arrow_down_and_ripples_the_rail():
     assert not px[0:6, 13].any()
 
 
-def test_holders_and_ticker():
+def test_ticker():
     view = LimnView()
     leds = {'holder_41': 'occupied', 'holder_42': 'carried', 'holder_43': 'missing', 'ui_alert': 'ok'}
     view(LimnState(leds=leds), 0.0)
     px, _ = view(LimnState(leds=leds, tag_ok=True, message='hi there'), 0.5)
-    row = px[HOLDER_ROW]
-    assert row[1].any() and row[4, 1] > row[4, 0] and row[7].any() and not row[8].any()
+    assert not px[7].any()                                     # no holder row
     assert view.ticker and view.ticker[0][0] == 'hi there'
     t = 0.5 + (text('hi there').shape[1] + 16) / 18 + 1
     view(LimnState(leds=leds, tag_ok=True, message='hi there'), t)

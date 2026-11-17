@@ -9,6 +9,7 @@ from .draw import art, layer
 AMBER = (0.85, 0.42, 0.02)
 GOLD = (1.0, 0.70, 0.05)
 YELLOW = (1.0, 0.85, 0.10)
+WARN = (1.0, 0.60, 0.04)    # the warning sign: amber-er than YELLOW, brighter than AMBER
 ORANGE = (0.95, 0.22, 0.0)
 EMBER = (0.30, 0.10, 0.0)
 WARM = (0.95, 0.62, 0.30)      # warm white
@@ -25,7 +26,7 @@ TRIANGLE = art('''
     ...O...
     ..O!O..
     ..O!O..
-    .Of.fO.
+    .OfffO.
     .Of!fO.
     OOOOOOO''')
 OCTAGON = art('''
@@ -217,10 +218,6 @@ SMALL[':'] = np.array([[0.0], [1.0], [0.0], [1.0], [0.0]])
 # Digit states (leds.py ui_tool_*): colour, blink period (0: none)
 DIGIT = {'target': (BLUE, 0), 'carried': (WARM, 0), 'untagged': (AMBER, 0),
          'drying_1': (AMBER, 1.2), 'drying_2': (ORANGE, 0.8), 'drying_3': (RED, 0.4)}
-# Holder states (leds.py holder_*): colour, blink period
-HOLDER = {'occupied': ((0.40, 0.24, 0.07), 0), 'missing': ((0.18, 0.05, 0.0), 2.0),
-          'error': (RED, 0.5), 'unknown': (GREY, 0), 'carried': ((0.03, 0.015, 0.0), 0),
-          'drying_1': (AMBER, 1.2), 'drying_2': (ORANGE, 0.8), 'drying_3': (RED, 0.4)}
 # Position dots (row 6): X, Y, Z
 AXES = {'x': (0.25, 0.45, 1.0), 'y': AMBER, 'z': GOLD}
 # The key: the dowel's colour locked, open, unknown
