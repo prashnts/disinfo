@@ -10,11 +10,11 @@ from . import fake
 
 DIM_AFTER = 600.0       # s calm and unchanged before dimming
 DIM = 0.35
-CALM = (None, 'ok', 'ready', 'offline')
+CALM = (None, 'ok', 'ready')
 
 
 def dimmer(state: LimnState, t: float) -> float:
-    calm = state.leds.get('ui_alert') in CALM and state.progress is None
+    calm = state.klipper == 'ready' and state.leds.get('ui_alert') in CALM and state.progress is None
     return DIM if calm and t - state.changed_at > DIM_AFTER else 1.0
 
 

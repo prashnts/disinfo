@@ -2,62 +2,93 @@
 Mirrors limn docs/leds.md's table (what leds.py would export), for previews and the HAT test.'''
 import time
 
-from .view import LimnState
+from .view import LimnState, TOOLS
 
-LOCKED = dict(key='locked')
-HOME = dict(pos=(0.1, 0.9, 0.0), **LOCKED)
+LIT = {'connected': True, 'grams': 0.0, 'touches': 0, 'armed': False, 'taring': False}
+PENS = {'41': {'color': '#1a1a1a'}, '42': {'color': '#d03020'}, '43': {'color': '#2050e0'},
+        '44': {'color': '#20a040'}, '45': {'color': '#f0a000'}}
+BASE = dict(key='locked', lit=LIT, tools=PENS)
+
+
+def holders(carried: int | None = None, missing=(), **states) -> dict:
+    '''leds.py's holder_* states: all home but the carried one and `missing`.'''
+    out = {}
+    for t in TOOLS:
+        state = 'carried' if t == carried else ('missing' if t in missing else 'occupied')
+        out[f'holder_{t}'] = states.get(f'h{t}', state)
+    return out
 
 
 def carried(tool: int, state: str = 'carried', **leds) -> dict:
-    return {f'ui_tool_{tool}': state, **leds}
+    return {**holders(tool), f'ui_tool_{tool}': state, **leds}
+
+
+def lit(**kw) -> dict:
+    return {**LIT, **kw}
 
 
 SCENARIOS: dict[str, list[tuple[float, dict]]] = {
-    'idle': [(6, dict(leds={'ui_alert': 'ok'}, **HOME))],
-    'ready': [(6, dict(leds=carried(43, ui_alert='ready'), pos=(0.4, 0.5, 0.2), **LOCKED))],
+    'idle': [(6, dict(leds={**holders(), 'ui_alert': 'ok'}, **BASE))],
+    'ready': [(6, dict(leds=carried(43, ui_alert='ready'), tag_ok=True, **BASE))],
     'change': [
-        (3, dict(leds=carried(45, 'target', ui_alert='busy_approach', ui_traffic_red='on'), pos=(0.7, 0.95, 0.0))),
-        (2, dict(leds=carried(45, 'target', ui_alert='busy_engage', ui_traffic_yellow='on'),
-                 pos=(0.85, 1.0, 0.3), key='unlocked')),
-        (2, dict(leds=carried(45, 'target', ui_alert='busy_leave', ui_traffic_green='blink'),
-                 pos=(0.85, 0.9, 0.0), **LOCKED)),
-        (3, dict(leds=carried(45, 'untagged', ui_alert='success', ui_traffic_green='on'), **HOME)),
-        (2, dict(leds=carried(45, 'untagged', ui_alert='reading', ui_tag='reading'), **HOME)),
-        (3, dict(leds=carried(45, ui_alert='ready', ui_tag='ok'), **HOME)),
+        (3, dict(leds={**holders(43), 'ui_tool_45': 'target', 'ui_alert': 'busy_approach',
+                       'ui_traffic_red': 'on'}, **BASE)),
+        (1.2, dict(leds={**holders(43), 'ui_tool_45': 'target', 'ui_alert': 'busy_engage',
+                         'ui_traffic_yellow': 'on'}, **{**BASE, 'key': 'unlocked'})),
+        (1.2, dict(leds={**holders(45), 'ui_tool_45': 'target', 'ui_alert': 'busy_engage',
+                         'ui_traffic_yellow': 'on'}, **BASE)),
+        (2, dict(leds={**holders(45), 'ui_tool_45': 'target', 'ui_alert': 'busy_leave',
+                       'ui_traffic_green': 'blink'}, **BASE)),
+        (2.5, dict(leds=carried(45, 'untagged', ui_alert='success', ui_traffic_green='on'), **BASE)),
+        (2, dict(leds=carried(45, 'untagged', ui_alert='reading', ui_tag='reading'), **BASE)),
+        (3.5, dict(leds=carried(45, ui_alert='ready', ui_tag='ok'), tag_ok=True, **BASE)),
+    ],
+    'tag_write': [
+        (3, dict(leds=carried(42, ui_alert='reading', ui_tag='writing'), **BASE)),
+        (2.5, dict(leds=carried(42, ui_alert='ready', ui_tag='ok'), tag_ok=True, **BASE)),
+        (4, dict(leds=carried(42, 'untagged', ui_alert='warn', ui_tag='error'), **BASE)),
     ],
     'calibrate': [
-        (2.5, dict(leds={'ui_icon': 'calibrate', 'ui_alert': 'working'}, pos=(0.5, 0.5, 0.6), **LOCKED)),
-        (2.5, dict(leds=carried(42, ui_alert='working'), pos=(0.5, 0.5, 0.9), **LOCKED)),
-        (2.5, dict(leds={'ui_icon': 'probe', 'ui_alert': 'working'}, pos=(0.3, 0.5, 1.0), **LOCKED)),
-        (2.5, dict(leds={'ui_icon': 'mesh', 'ui_alert': 'working'}, pos=(0.6, 0.4, 0.8), **LOCKED)),
+        (3, dict(leds=carried(42, ui_icon='calibrate', ui_alert='working'), tag_ok=True, **BASE)),
+        (3, dict(leds=carried(42, ui_icon='probe', ui_alert='working'), tag_ok=True,
+                 **{**BASE, 'lit': lit(taring=True)})),
+        (1.5, dict(leds=carried(42, ui_icon='probe', ui_alert='working'), tag_ok=True,
+                   **{**BASE, 'lit': lit(armed=True)})),
+        (1, dict(leds=carried(42, ui_icon='probe', ui_alert='working'), tag_ok=True,
+                 **{**BASE, 'lit': lit(armed=True, grams=140.0, touch=True, touches=1)})),
+        (3, dict(leds=carried(42, ui_icon='mesh', ui_alert='working'), tag_ok=True,
+                 **{**BASE, 'lit': lit(grams=30.0, touches=1)})),
     ],
     'wipe': [
-        (6, dict(leds={'ui_icon': 'wipe', 'ui_alert': 'waiting'}, **HOME)),
-        (3, dict(leds={'ui_icon': 'wiped', 'ui_alert': 'waiting'}, **HOME)),
+        (5, dict(leds={**holders(), 'ui_icon': 'wipe', 'ui_alert': 'waiting'},
+                 **{**BASE, 'lit': lit(grams=260.0)})),
+        (3, dict(leds={**holders(), 'ui_icon': 'wiped', 'ui_alert': 'waiting'}, **BASE)),
     ],
-    'plot': [(0.5, dict(leds=carried(41, ui_alert='plotting'), progress=k / 40,
-                        pos=(0.3 + 0.4 * (k % 7) / 7, 0.3 + 0.3 * (k % 5) / 5, 0.95 if k % 4 else 0.3),
-                        **LOCKED)) for k in range(41)],
+    'plot': [(0.5, dict(leds=carried(41, ui_alert='plotting'), progress=k / 40, tag_ok=True,
+                        job='gcodes/christmas-card-v3.gcode',
+                        **{**BASE, 'lit': lit(grams=0.0 if k % 4 else 90.0)})) for k in range(41)],
     'drying': [
-        (2, dict(leds={'ui_icon': 'drying_2', 'ui_alert': 'drying_2'}, **HOME)),
-        (2, dict(leds=carried(42, 'drying_2', ui_alert='drying_2'), **HOME)),
-        (2, dict(leds=carried(44, 'drying_1', ui_alert='drying_2'), **HOME)),
+        (2, dict(leds={**holders(h42='drying_2', h44='drying_1'), 'ui_icon': 'drying_2',
+                       'ui_tool_42': 'drying_2', 'ui_alert': 'drying_2'}, **BASE)),
+        (2, dict(leds={**holders(h42='drying_2', h44='drying_1'), 'ui_tool_44': 'drying_1',
+                       'ui_icon': 'drying_2', 'ui_alert': 'drying_2'}, **BASE)),
     ],
-    'sheet_full': [
-        (5, dict(leds=carried(43, ui_alert='warn'), **HOME)),
-        (2.5, dict(leds={'ui_icon': 'paper', 'ui_alert': 'warn'}, **HOME)),
-    ],
+    'sheet_full': [(6, dict(leds=carried(43, ui_icon='paper', ui_alert='warn'), tag_ok=True, **BASE))],
     'error': [
-        (3, dict(leds=carried(44, 'target', ui_alert='error_new', ui_traffic_red='blink'), **HOME)),
-        (5, dict(leds=carried(44, 'target', ui_alert='error', ui_traffic_red='blink'), **HOME)),
+        (3, dict(leds={**holders(43, h44='error'), 'ui_tool_44': 'target', 'ui_alert': 'error_new',
+                       'ui_traffic_red': 'blink'}, **BASE)),
+        (5, dict(leds={**holders(43, h44='error'), 'ui_tool_44': 'target', 'ui_alert': 'error',
+                       'ui_traffic_red': 'blink'}, **BASE)),
     ],
     'hand': [
-        (1.5, dict(leds={'ui_alert': 'attention_fast', 'ui_tag': 'listening'}, **HOME)),
-        (2, dict(leds={'ui_alert': 'attention', 'ui_tag': 'listening'}, **HOME)),
-        (1.5, dict(leds={'ui_alert': 'attention_slow', 'ui_tag': 'scanned'}, **HOME)),
-        (2, dict(leds={'ui_alert': 'ok', 'ui_tag': 'taken'}, **HOME)),
+        (2.5, dict(leds={**holders(missing=(44,)), 'ui_alert': 'attention_fast', 'ui_tag': 'listening'}, **BASE)),
+        (2, dict(leds={**holders(missing=(44,)), 'ui_alert': 'attention', 'ui_tag': 'listening'}, **BASE)),
+        (1.5, dict(leds={**holders(missing=(44,)), 'ui_alert': 'attention_slow', 'ui_tag': 'scanned'}, **BASE)),
+        (2, dict(leds={**holders(), 'ui_alert': 'ok', 'ui_tag': 'taken'}, **BASE)),
     ],
-    'klipper_down': [(6, dict(klipper='error'))],
+    'message': [(1, dict(leds={**holders(), 'ui_alert': 'ok'}, **BASE)),
+                (6, dict(leds={**holders(), 'ui_alert': 'ok'}, message='pen 3 low on ink', **BASE))],
+    'klipper_down': [(6, dict(klipper='shutdown', error="MCU 'lit' shutdown: Timer too close", **BASE))],
     'offline': [(6, dict(klipper='offline'))],
 }
 

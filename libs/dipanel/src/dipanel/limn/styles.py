@@ -1,88 +1,144 @@
-'''limn's UI looks, from limn klipper/leds.cfg `_led_styles` (2026-11-11), verbatim: the same
-language as the pHAT. Blue the machine at work, amber it asks for you, green done, red stop.'''
-from .effects import parse
+'''limn's 16x16 looks: a warm palette (amber at rest and asking, blue and green good, red
+only for a stop) and the pixel art. Art keys: O outline, f fill, ! the mark, c a glyph,
+# full, + half; anything else is off.'''
+import numpy as np
 
-DIGIT = {
-    'target':    'breathing 1.2 0 top (0.20, 0.30, 0.90)',
-    'untagged':  'static 1 0 top (0.45, 0.25, 0.0)',
-    'carried':   'static 1 0 top (0.40, 0.40, 0.40)',
-    'drying_1':  'blink 1.2 0.5 top (0.55, 0.30, 0.0)',
-    'drying_2':  'blink 0.8 0.5 top (0.75, 0.15, 0.0)',
-    'drying_3':  'blink 0.4 0.5 top (0.90, 0.0, 0.0)',
-}
-TRAFFIC = {
-    'red_on':      'static 1 0 top (0.9, 0.0, 0.0)',
-    'red_blink':   'blink 0.6 0.5 top (0.9, 0.0, 0.0)',
-    'yellow_on':   'static 1 0 top (0.45, 0.40, 0.0)',
-    'green_on':    'static 1 0 top (0.05, 0.9, 0.0)',
-    'green_blink': 'blink 0.6 0.5 top (0.05, 0.9, 0.0)',
-}
-TAG = {
-    'reading':   'blink 0.8 0.3 top (0.30, 0.40, 0.50)',
-    'ok':        'static 1 0 top (0.0, 0.80, 0.10)',
-    'error':     'blink 0.5 0.6 top (0.80, 0.10, 0.20)',
-    'listening': 'breathing 2 0 top (0.0, 0.12, 0.15)',
-    'scanned':   'blink 0.3 0.5 top (0.0, 0.60, 0.70)',
-    'taken':     'static 1 0 top (0.0, 0.80, 0.10)',
-    'late':      'blink 0.5 0.6 top (0.80, 0.10, 0.20)',
-}
-ALERT = {
-    'error_new':       'blink 0.25 0.5 top (1.0, 0.0, 0.0)',
-    'error':           'blink 0.8 0.5 top (0.9, 0.0, 0.0)',
-    'drying_1':        'pattern 0.4 1 top (0.45,0.25,0),(0.10,0.04,0),(0.45,0.25,0),(0.10,0.04,0)',
-    'drying_2':        'pattern 0.25 1 top (0.8,0.2,0),(0.15,0.02,0),(0.5,0.3,0),(0.15,0.02,0)',
-    'drying_3':        'pattern 0.1 1 top (1.0,0,0),(0.2,0,0),(0.6,0.35,0),(0.2,0,0)',
-    'busy_approach':   'pattern 0.25 1 top (0,0,0),(0.02,0.04,0.12),(0.08,0.14,0.40),(0.25,0.40,1.0)',
-    'busy_engage':     'pattern 0.1 1 top (0,0,0),(0.02,0.04,0.12),(0.08,0.14,0.40),(0.25,0.40,1.0)',
-    'busy_leave':      'pattern 0.2 1 top (0,0,0),(0.02,0.04,0.12),(0.08,0.14,0.40),(0.25,0.40,1.0)',
-    'reading':         'pattern 0.1 1 top (0,0,0),(0.0,0.06,0.06),(0.0,0.20,0.20),(0.0,0.60,0.60)',
-    'success':         'blink 0.3 0.5 top (0.05, 0.90, 0.10)',
-    'attention_fast':  'blink 0.3 0.5 top (0.65, 0.42, 0.0)',
-    'attention':       'blink 0.6 0.5 top (0.55, 0.37, 0.0)',
-    'attention_slow':  'blink 1.2 0.4 top (0.45, 0.30, 0.0)',
-    'warn':            'breathing 3 0 top (0.50, 0.25, 0.0)',
-    'waiting':         'breathing 2 0 top (0.55, 0.32, 0.0)',
-    'working':         'pattern 0.4 1 top (0,0,0),(0.02,0.04,0.12),(0.08,0.14,0.40),(0.20,0.32,0.80)',
-    'plotting':        'breathing 6 0 top (0.04, 0.08, 0.25)',
-    'ready':           'breathing 3 0 top (0.0, 0.35, 0.08)',
-    'ok':              'breathing 6 0 top (0.0, 0.10, 0.03)',
-    # not the extension's: the panel's own. prompt: a macro's _UI.prompt (the old ui_alert_blink)
-    'prompt':          'blink 2 0.5 top (0.55, 0.37, 0.0)',
-    'klipper_down':    'blink 1.6 0.15 top (0.6, 0.0, 0.0)',
-    'offline':         'pattern 0.6 1 top (0,0,0),(0.03,0.03,0.03),(0.08,0.08,0.08),(0.2,0.2,0.2)',
-}
-KEY = {
-    'locked':   'static 1 1 top (0.4, 0, 0)',
-    'unlocked': 'static 1 1 top (0, 0.4, 0)',
-}
-# leds.cfg's steppercolor pairs: (far / low end, near end); the bars' track is the dim one
-AXES = {'x': ((0.0, 0.01, 0.03), (0.03, 0.07, 0.18)),
-        'y': ((0.03, 0.01, 0.0), (0.18, 0.07, 0.0)),
-        'z': ((0.0, 0.0, 0.0), (0.12, 0.20, 0.50))}
+from .draw import art, layer
 
-TINT = {'busy': (0.12, 0.22, 0.60), 'ask': (0.50, 0.30, 0.0), 'done': (0.05, 0.50, 0.12),
-        'dry_1': (0.55, 0.30, 0.0), 'dry_2': (0.75, 0.15, 0.0), 'dry_3': (0.90, 0.0, 0.0)}
-# leds.cfg's 5 x 4 shapes ('.' off, 1-9 ninths of the tint), drawn 2x on the 16x16 stage
-SHAPE = {
-    'calibrate': '9...9|.9.9.|.9.9.|9...9',
-    'probe':     '..9..|9.9.9|.999.|44944',
-    'mesh':      '9...9|.9.9.|..9..|35753',
-    'mark':      '..9..|...9.|99999|...9.',
-    'wipe':      '.9.9.|99999|.9.9.|55555',
-    'paper':     '..9..|.999.|9.9.9|99999',
-    'drop':      '..9..|.999.|99999|..9..',
-}
-# [shape, tint, breathing period in s (0: still)]
+# The palette, linear 0..1 before the HAT's brightness
+AMBER = (0.85, 0.42, 0.02)
+GOLD = (1.0, 0.70, 0.05)
+YELLOW = (1.0, 0.85, 0.10)
+ORANGE = (0.95, 0.22, 0.0)
+EMBER = (0.30, 0.10, 0.0)
+WARM = (0.95, 0.62, 0.30)      # warm white
+RED = (0.95, 0.02, 0.0)
+GREEN = (0.10, 0.85, 0.20)
+BLUE = (0.15, 0.32, 1.0)
+CYAN = (0.0, 0.65, 0.75)
+TEAL = (0.0, 0.55, 0.40)
+GREY = (0.22, 0.20, 0.18)
+DIM = (0.05, 0.025, 0.0)        # tracks and ghosts
+
+# The sign, top left, 7 x 6: its shape says how bad, its colour what kind
+TRIANGLE = art('''
+    ...O...
+    ..O!O..
+    ..O!O..
+    .Of.fO.
+    .Of!fO.
+    OOOOOOO''')
+OCTAGON = art('''
+    ..OOO..
+    .Of!fO.
+    Off!ffO
+    OfffffO
+    .Of!fO.
+    ..OOO..''')
+ROUNDED = art('''
+    .OOOOO.
+    OfffffO
+    OfffffO
+    OfffffO
+    OfffffO
+    .OOOOO.''')
+CHECK = art('''
+    .......
+    .....c.
+    ....c..
+    .c.c...
+    ..c....
+    .......''')
+DOT = art('''
+    .......
+    .......
+    ...c...
+    ...c...
+    .......
+    .......''')
+
+# Stage icons, 7 x 7 (the activities of leds.py's ui_icon)
+ICONS = {k: art(v) for k, v in {
+    'calibrate': '''
+        .......
+        #.....#
+        .#...#.
+        ..#.#..
+        .#...#.
+        #.....#
+        .......''',
+    'probe': '''
+        ...#...
+        ...#...
+        .#.#.#.
+        ..###..
+        ...#...
+        .......
+        +++++++''',
+    'mesh': '''
+        #.....#
+        .#...#.
+        ..#.#..
+        ...#...
+        .......
+        +.+++.+
+        .+...+.''',
+    'mark': '''
+        .......
+        ....#..
+        .....#.
+        #######
+        .....#.
+        ....#..
+        .......''',
+    'wipe': '''
+        .......
+        .#...#.
+        #######
+        .#...#.
+        .......
+        .......
+        +++++++''',
+    'paper': '''
+        ...#...
+        ..###..
+        .#.#.#.
+        ...#...
+        ...#...
+        .......
+        +++++++''',
+    'drop': '''
+        ...#...
+        ...#...
+        ..###..
+        .##+##.
+        .#+###.
+        .#####.
+        ..###..''',
+    'tag': '''
+        #####..
+        #...#..
+        #.+.#..
+        #...#..
+        #####..
+        .......
+        .......''',
+}.items()}
+# ui_icon -> (icon, colour, breathing period s, 0: still)
 ICON = {
-    'calibrate': ('calibrate', 'busy', 0), 'probe': ('probe', 'busy', 0),
-    'mesh': ('mesh', 'busy', 0), 'mark': ('mark', 'busy', 0),
-    'wipe': ('wipe', 'ask', 3), 'wiped': ('wipe', 'done', 0), 'paper': ('paper', 'ask', 0),
-    'drying_1': ('drop', 'dry_1', 3), 'drying_2': ('drop', 'dry_2', 2), 'drying_3': ('drop', 'dry_3', 1),
+    'calibrate': ('calibrate', BLUE, 0), 'probe': ('probe', BLUE, 0), 'mesh': ('mesh', BLUE, 0),
+    'mark': ('mark', BLUE, 0), 'wipe': ('wipe', AMBER, 2.0), 'wiped': ('wipe', GREEN, 0),
+    'paper': ('paper', AMBER, 3.0),
+    'drying_1': ('drop', AMBER, 3.0), 'drying_2': ('drop', ORANGE, 2.0), 'drying_3': ('drop', RED, 1.0),
 }
-PROGRESS_TINT = (0.10, 0.16, 0.40)
+# What the ticker says as an activity starts
+SAYS = {'calibrate': 'calibrate', 'probe': 'probe', 'mesh': 'mesh', 'mark': 'mark',
+        'wipe': 'wipe the sheet', 'wiped': 'hands off', 'paper': 'new sheet'}
+TAG_SAYS = {'reading': 'reading tag', 'writing': 'writing tag', 'error': 'tag failed',
+            'listening': 'hold a pen to the reader', 'scanned': 'into its holder', 'late': 'too late'}
 
 # The tool's number, 5 x 7 (T0 is holder 41: shows 0)
-DIGITS = {
+DIGITS = {k: layer(art(v.replace('|', '\n')), '9') for k, v in {
     '0': '.999.|9...9|9..99|9.9.9|99..9|9...9|.999.',
     '1': '..9..|.99..|..9..|..9..|..9..|..9..|.999.',
     '2': '.999.|9...9|....9|...9.|..9..|.9...|99999',
@@ -93,10 +149,22 @@ DIGITS = {
     '7': '99999|....9|...9.|..9..|.9...|.9...|.9...',
     '8': '.999.|9...9|9...9|.999.|9...9|9...9|.999.',
     '9': '.999.|9...9|9...9|.9999|....9|...9.|.99..',
-}
+}.items()}
+# 3 x 5: the clock and a plot's percent
+SMALL = {k: layer(art(v.replace('|', '\n')), '#') for k, v in {
+    '0': '###|#.#|#.#|#.#|###', '1': '.#.|##.|.#.|.#.|###', '2': '###|..#|###|#..|###',
+    '3': '###|..#|.##|..#|###', '4': '#.#|#.#|###|..#|..#', '5': '###|#..|###|..#|###',
+    '6': '###|#..|###|#.#|###', '7': '###|..#|.#.|.#.|.#.', '8': '###|#.#|###|#.#|###',
+    '9': '###|#.#|###|..#|###', '%': '#.#|..#|.#.|#..|#.#',
+}.items()}
+SMALL[':'] = np.array([[0.0], [1.0], [0.0], [1.0], [0.0]])
 
-digit = {k: parse(v) for k, v in DIGIT.items()}
-traffic = {k: parse(v) for k, v in TRAFFIC.items()}
-tag = {k: parse(v) for k, v in TAG.items()}
-alert = {k: parse(v) for k, v in ALERT.items()}
-key = {k: parse(v) for k, v in KEY.items()}
+# Digit states (leds.py ui_tool_*): colour, blink period (0: none)
+DIGIT = {'target': (BLUE, 0), 'carried': (WARM, 0), 'untagged': (AMBER, 0),
+         'drying_1': (AMBER, 1.2), 'drying_2': (ORANGE, 0.8), 'drying_3': (RED, 0.4)}
+# Holder states (leds.py holder_*): colour, blink period
+HOLDER = {'occupied': ((0.40, 0.24, 0.07), 0), 'missing': ((0.18, 0.05, 0.0), 2.0),
+          'error': (RED, 0.5), 'unknown': (GREY, 0), 'carried': ((0.03, 0.015, 0.0), 0),
+          'drying_1': (AMBER, 1.2), 'drying_2': (ORANGE, 0.8), 'drying_3': (RED, 0.4)}
+# The key: the dowel's colour locked, open, unknown
+KEY = {'locked': GOLD, 'unlocked': TEAL, None: GREY}
