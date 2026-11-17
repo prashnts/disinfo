@@ -115,6 +115,54 @@ ICONS = {k: art(v) for k, v in {
         .#+###.
         .#####.
         ..###..''',
+    'lock': '''
+        ..###..
+        .#...#.
+        .#...#.
+        #######
+        ###.###
+        ###.###
+        #######''',
+    'home': '''
+        ...#...
+        ..###..
+        .#####.
+        #######
+        .#...#.
+        .#.#.#.
+        .#.#.#.''',
+    'power': '''
+        ...#...
+        .#.#.#.
+        #..#..#
+        #.....#
+        #.....#
+        .#...#.
+        ..###..''',
+    'dock': '''
+        ...#...
+        ...#...
+        .#.#.#.
+        ..###..
+        #..#..#
+        #.....#
+        .#####.''',
+    'undock': '''
+        ...#...
+        ..###..
+        .#.#.#.
+        ...#...
+        #..#..#
+        #.....#
+        .#####.''',
+    'play': '''
+        .#.....
+        .##....
+        .###...
+        .####..
+        .###...
+        .##....
+        .#.....''',
     'tag': '''
         #####..
         #...#..
@@ -124,6 +172,13 @@ ICONS = {k: art(v) for k, v in {
         .......
         .......''',
 }.items()}
+# The load cell's touch: an arrow down onto the paper, 3 x 5
+ARROW = layer(art('''
+    .#.
+    .#.
+    .#.
+    ###
+    .#.'''), '#')
 # ui_icon -> (icon, colour, breathing period s, 0: still)
 ICON = {
     'calibrate': ('calibrate', BLUE, 0), 'probe': ('probe', BLUE, 0), 'mesh': ('mesh', BLUE, 0),
@@ -166,5 +221,7 @@ DIGIT = {'target': (BLUE, 0), 'carried': (WARM, 0), 'untagged': (AMBER, 0),
 HOLDER = {'occupied': ((0.40, 0.24, 0.07), 0), 'missing': ((0.18, 0.05, 0.0), 2.0),
           'error': (RED, 0.5), 'unknown': (GREY, 0), 'carried': ((0.03, 0.015, 0.0), 0),
           'drying_1': (AMBER, 1.2), 'drying_2': (ORANGE, 0.8), 'drying_3': (RED, 0.4)}
+# Position dots (row 6): X, Y, Z
+AXES = {'x': (0.25, 0.45, 1.0), 'y': AMBER, 'z': GOLD}
 # The key: the dowel's colour locked, open, unknown
 KEY = {'locked': GOLD, 'unlocked': TEAL, None: GREY}

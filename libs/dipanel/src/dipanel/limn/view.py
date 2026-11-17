@@ -1,18 +1,22 @@
-'''limn's UI on one 16x16 matrix (2026-11-17), a plain matrix, no plate over it:
+'''limn's UI on one 16x16 matrix (2026-11-17, v2), a plain matrix, no plate over it:
 
-    SSSSSSS.KKKKKK.L   S  the sign: red octagon stop, amber triangle look here (its ! blinks
-    SSSSSSS.KKKKKK.L      yellow), rounded box fine (green), busy (blue, its edge marching), plotting
-    SSSSSSS.KKKKKK.L   K  the toolchanger's key as built: the pinion's dowel turns 90° in the plate's
-    SSSSSSS.KKKKKK.L      slot; along it open (teal), across it locked (gold), grey not known
-    SSSSSSS.KKKKKK.L   L  the head's load cell: force up the column, a flash on a touch, a scanning
-    SSSSSSS.KKKKKK.L      dot while it tares, a blue tip while armed
-    ................
-    .HH.HH.HH.HH.HH.   H  holders 41-45: a pen home (warm), picked (green, amber without its tag),
-    RRRRRRRRRRRRRRRR      the target of a change (blue), missing, drying, failed
-    PPPPPPPPPPPPPPPP   R  the rail: marches while the machine is busy, fills with a plot's progress
-    PPPPPPPPPPPPPPPP   P  the stage, 16 x 7, one page at a time sliding in: messages scrolling by,
-    ...                   a tool change, the tag reader, an activity, the carried tool and its pen,
-                          a plot's percent and file, the clock
+    SSSSSSS.KKKKK.LL   S  the sign: red octagon stop; filled triangle, the ! dark: yellow a warning,
+    SSSSSSS.KKKKK.LL      amber look here / it waits on you; rounded box fine (green), busy (blue,
+    SSSSSSS.KKKKK.LL      its edge marching), plotting (it fills)
+    SSSSSSS.KKKKK.LL   K  the key as built: the pinion's dowel in the plate's slot, along it open
+    SSSSSSS.KKKKK.LL      (teal), turned 90° anticlockwise across it locked (gold), grey not known
+    SSSSSSS.......LL   L  the head's load cell: force up the columns; an arrow down on a touch, a dot
+    XXXXX.YYYYY.ZZZZ      scanning while it tares, a blue tip armed, warm on top while touching
+    .HH.HH.HH.HH.HH.   X Y Z  where the head is, a dot on each track (Z: right the nearer the paper)
+    RRRRRRRRRRRRRRRR   H  holders 41-45: warm a pen home, green picked (amber: tag not read),
+    PPPPPPPPPPPPPPPP      blue the change's target, red failed, dim missing, amber to red drying
+    ...                R  the rail: marches while busy, fills with a plot's progress, a touch ripples it,
+                          a touch pad's hold fills it
+                       P  the stage, 16 x 7: one page at a time sliding in: the touch pads, messages
+                          scrolling by, a tool change, the tag reader, an activity, the carried tool,
+                          its pen and its name, a plot's percent and file; now and then 'limn'
+
+Calm and unchanged for IDLE_AFTER s, only the sign stays on, dimmed: the panel is on.
 '''
 import math
 import time
@@ -25,20 +29,26 @@ from typing import Callable
 import numpy as np
 
 from . import styles as S
+from .buttons import ButtonsUI
 from .draw import arc, blink, breathe, ease, grid, layer, mix, over, segment, small, text
 
 W = H = 16
-KEY_BOX = (8, 0, 6)         # x, y, size
-LOAD_X, LOAD_H = 15, 6
-HOLDER_ROW, RAIL_ROW = 7, 8
+KEY_BOX = (8, 0, 5)         # x, y, size
+LOAD_X, LOAD_H = 14, 6      # 2 columns
+POS_ROW, HOLDER_ROW, RAIL_ROW = 6, 7, 8
+POS_TRACKS = ((0, 5), (6, 5), (12, 4))     # x, length: X, Y, Z
 STAGE_Y, STAGE_H = 9, 7
 TOOLS = (41, 42, 43, 44, 45)
 SLIDE = 0.35                # s a page slides in
 SIGN_FADE = 0.3
 KEY_TURN = 0.8              # s the dowel takes to turn
 SCROLL = 18.0               # px/s, text going by
-TOUCH_FLASH = 0.5
+TOUCH_SHOW = 0.7            # s the touch arrow shows
+IDLE_AFTER = 300.0          # s calm and unchanged before only the sign stays
+IDLE_LEVEL, IDLE_FADE = 0.5, 1.5
 BUSY_TAG = ('reading', 'writing', 'listening', 'scanned', 'taken', 'late', 'ok')
+BUSY = ('busy_approach', 'busy_engage', 'busy_leave', 'working', 'reading', 'writing', 'waiting',
+        'prompt', 'success', 'attention_fast', 'attention', 'attention_slow', 'error_new')
 
 Page = Callable[[float], tuple[np.ndarray, bool]]       # t -> (7 x 16 x 3, moving)
 
@@ -46,21 +56,27 @@ Page = Callable[[float], tuple[np.ndarray, bool]]       # t -> (7 x 16 x 3, movi
 @dataclass
 class LimnState:
     '''What the panel shows. leds: printer.limn.leds ({part: STATE}, leds.py); key: locked,
-    unlocked, None: not known (_K_STATE); progress: a plot's 0..1, None: none; klipper:
-    webhooks.state, or 'offline' without Moonraker; prompt: a macro asks for you (_UI);
-    message: M117's; error: Klipper's state message; lit: limn.lit (the load cell); tools:
-    limn.tools (holder -> its tag); tag_ok: the carried tool's tag read; job: the file plotting.'''
+    unlocked, None: not known (_K_STATE); pos: X, Y and Z's nearness to the paper 0..1, None: not
+    homed; progress: a plot's 0..1, None: none; printing: a plot runs or is paused; klipper:
+    webhooks.state, or 'offline' without Moonraker; prompt: a macro asks for you (_UI); demo:
+    _UI's demo count (UI_DEMO); message: M117's; error: Klipper's state message; lit: limn.lit
+    (the load cell); tools: limn.tools (holder -> its tag); tag_ok: the carried tool's tag read;
+    job: the file plotting; buttons: the touch pads.'''
     leds: dict[str, str] = field(default_factory=dict)
     key: str | None = None
+    pos: tuple[float, float, float] | None = None
     progress: float | None = None
+    printing: bool = False
     klipper: str = 'ready'
     prompt: bool = False
+    demo: int | None = None
     message: str = ''
     error: str = ''
     lit: dict | None = None
     tools: dict = field(default_factory=dict)
     tag_ok: bool = False
     job: str = ''
+    buttons: ButtonsUI | None = None
     changed_at: float = 0.0
 
 
@@ -87,6 +103,11 @@ def _digit(leds: dict) -> tuple[int, str] | None:
     return None
 
 
+def _pads_active(b: ButtonsUI | None, t: float) -> bool:
+    return bool(b) and (b.pad is not None or b.mode != 'main' or t - b.fired_at < 1.0
+                        or t - b.refused_at < 1.0)
+
+
 class LimnView:
     '''(LimnState, t) -> (16x16x3 pixels, moving). Remembers what it showed, to animate changes.'''
 
@@ -101,6 +122,7 @@ class LimnView:
         self.ticker: deque = deque(maxlen=4)      # (text, colour), the head scrolling since tick_at
         self.tick_at = None
         self.seen: dict | None = None             # what the events were last
+        self.idle = (False, -1e9)                 # asleep, since
 
     def __call__(self, s: LimnState, t: float | None = None) -> tuple[np.ndarray, bool]:
         t = time.monotonic() if t is None else t
@@ -109,11 +131,25 @@ class LimnView:
         self._events(s, leds, t)
         kind = self._kind(s, leds)
         moving = self._sign(px, s, leds, kind, t)
+        sign = px[0:6, 0:7].copy()
         moving |= self._key(px, s, t)
         moving |= self._load(px, s, t)
+        moving |= self._pos(px, s)
         moving |= self._holders(px, s, leds, t)
         moving |= self._rail(px, s, leds, kind, t)
         moving |= self._stage(px, s, leds, t)
+        # Idle: only the sign, dimmed
+        calm = s.klipper == 'ready' and s.progress is None and kind not in BUSY and not _pads_active(s.buttons, t)
+        asleep = calm and t - s.changed_at > IDLE_AFTER
+        if asleep != self.idle[0]:
+            self.idle = (asleep, t)
+        f = min(1.0, (t - self.idle[1]) / IDLE_FADE)
+        f = f if asleep else 1 - f
+        if f > 0:
+            only = np.zeros_like(px)
+            only[0:6, 0:7] = sign * IDLE_LEVEL
+            px = px * (1 - f) + only * f
+            moving = True if f < 1 else self._sign_moves(kind)
         return np.clip(px, 0, 1), moving
 
     # What happened: the ticker says it once
@@ -146,6 +182,9 @@ class LimnView:
         kind = leds.get('ui_alert') or 'none'
         return 'writing' if kind == 'reading' and leds.get('ui_tag') == 'writing' else kind
 
+    def _sign_moves(self, kind: str) -> bool:
+        return kind not in ('ok', 'none')
+
     def _sign(self, px, s: LimnState, leds: dict, kind: str, t: float) -> bool:
         k, since, prev = self.sign
         if kind != k:       # fades from the last kind, not at the start
@@ -168,6 +207,10 @@ class LimnView:
             if mark is not None:
                 over(img, layer(a, '!'), 0, 0, mark, mark_level * level)
 
+        def sign(a, color, level):
+            '''Filled, its ! left dark: the best contrast.'''
+            over(img, layer(a, 'Of'), 0, 0, np.multiply(color, level))
+
         def glyph(a, color, level=1.0):
             over(img, layer(a, 'c'), 0, 0, np.multiply(color, level))
 
@@ -184,14 +227,15 @@ class LimnView:
             return img, True
         if kind.startswith('drying_'):
             n = int(kind[-1])
-            line = (S.AMBER, S.ORANGE, S.RED)[n - 1]
-            shape(S.TRIANGLE, line, S.EMBER, S.YELLOW, blink(t, (1.2, 0.8, 0.4)[n - 1]))
+            sign(S.TRIANGLE, (S.AMBER, S.ORANGE, S.RED)[n - 1], 0.45 + 0.55 * blink(t, (1.2, 0.8, 0.4)[n - 1]))
             return img, True
-        attention = {'attention_fast': 0.3, 'attention': 0.6, 'attention_slow': 1.2, 'warn': 1.4,
-                     'waiting': 0.9, 'prompt': 0.7}
-        if kind in attention:
-            line = np.multiply(S.AMBER, breathe(t, 2.0, 0.55) if kind in ('waiting', 'prompt') else 1.0)
-            shape(S.TRIANGLE, line, np.multiply(S.AMBER, 0.12), S.YELLOW, blink(t, attention[kind]))
+        # warn: yellow, the default warning; the rest amber: look here, it waits on you
+        looks = {'warn': (S.YELLOW, 1.6), 'attention_fast': (S.AMBER, 0.3), 'attention': (S.AMBER, 0.6),
+                 'attention_slow': (S.AMBER, 1.2), 'waiting': (S.AMBER, 0), 'prompt': (S.AMBER, 0)}
+        if kind in looks:
+            color, period = looks[kind]
+            level = 0.45 + 0.55 * blink(t, period, 0.65) if period else breathe(t, 2.0, 0.45)
+            sign(S.TRIANGLE, np.multiply(color, 0.85), level)
             return img, True
         busy = {'busy_approach': (S.BLUE, 9), 'busy_engage': (S.BLUE, 16), 'busy_leave': (S.BLUE, -11),
                 'working': (S.BLUE, 5), 'reading': (S.CYAN, 12), 'writing': (S.GOLD, 12),
@@ -225,9 +269,10 @@ class LimnView:
         shape(S.ROUNDED, np.multiply(S.GREY, 0.4), (0, 0, 0))
         return img, False
 
-    # The key: the pinion's dowel in the tool plate's slot (notebooks/key-lock)
+    # The key: the pinion's dowel in the tool plate's slot (notebooks/key-lock). Open: along the
+    # slot, horizontal; locking turns it 90° anticlockwise (screen y is down: to -90°)
     def _key(self, px, s: LimnState, t: float) -> bool:
-        want = {'locked': 0.0, 'unlocked': 90.0}.get(s.key, 45.0)
+        want = {'locked': -90.0, 'unlocked': 0.0}.get(s.key, -45.0)
         a0, a1, since = self.key
         if a1 is None:
             a0 = a1 = want
@@ -241,18 +286,15 @@ class LimnView:
         x, y = grid(n, n)
         c = n / 2
         img = np.zeros((n, n, 3))
-        over(img, segment(x, y, (c, 0.6), (c, n - 0.6), 2.0), 0, 0, (0.02, 0.025, 0.06))      # the slot
-        over(img, arc(x, y, (c, c), 2.55, 0.9), 0, 0, (0.22, 0.10, 0.015))                    # the pinion
+        over(img, segment(x, y, (0.5, c), (n - 0.5, c), 1.0), 0, 0, (0.03, 0.035, 0.08))       # the slot
+        over(img, arc(x, y, (c, c), 2.0, 0.7), 0, 0, (0.20, 0.09, 0.015))                    # the pinion
         th = math.radians(angle)
-        d = (2.6 * math.cos(th), 2.6 * math.sin(th))
-        locked = min(1.0, max(0.0, 1 - angle / 90))
+        d = (2.0 * math.cos(th), 2.0 * math.sin(th))
+        locked = min(1.0, max(0.0, -angle / 90))
         color = mix(S.KEY['unlocked'], S.KEY['locked'], locked) if s.key else np.array(S.KEY[None])
         flash = max(0.0, 1 - (t - since - KEY_TURN) / 0.4) if t - since > KEY_TURN else 0.0
-        bar = segment(x, y, (c - d[0], c - d[1]), (c + d[0], c + d[1]), 2.0)
-        over(img, bar, 0, 0, np.clip(color * (0.75 + 0.6 * flash), 0, 1))
-        tooth = math.radians(angle + 45)       # a tooth on the pinion, so the turn shows
-        p = (c + 2.55 * math.cos(tooth), c + 2.55 * math.sin(tooth))
-        over(img, segment(x, y, p, p, 0.9), 0, 0, (0.45, 0.25, 0.06), 0.8)
+        bar = segment(x, y, (c - d[0], c - d[1]), (c + d[0], c + d[1]), 1.0)
+        over(img, bar, 0, 0, np.clip(color * (0.8 + 0.6 * flash), 0, 1))
         px[y0:y0 + n, x0:x0 + n] = img
         return u < 1 or flash > 0
 
@@ -260,10 +302,10 @@ class LimnView:
     def _load(self, px, s: LimnState, t: float) -> bool:
         lit = s.lit
         if not lit or not lit.get('connected'):
-            px[LOAD_H - 1, LOAD_X] = np.multiply(S.GREY, 0.3)
+            px[LOAD_H - 1, LOAD_X:LOAD_X + 2] = np.multiply(S.GREY, 0.3)
             return False
         n, held = lit.get('touches'), bool(lit.get('touch'))
-        # a new touch flashes once (the counter, else the flag's rising edge); held, it stays lit on top
+        # a new touch: the counter, else the flag's rising edge
         if (n is not None and self.touches is not None and n != self.touches) or (held and not self.held):
             self.touch_at = t
         self.touches, self.held = n, held
@@ -283,18 +325,40 @@ class LimnView:
             pos = (LOAD_H - 1) / 2 * (1 + math.sin(t * 7))
             for j in range(LOAD_H):
                 col[j] = mix(col[j], S.GOLD, max(0.0, 1 - abs(j - pos)))
-        flash = max(0.0, 1 - (t - self.touch_at) / TOUCH_FLASH)
-        col = mix(col, S.WARM, flash)
-        px[0:LOAD_H, LOAD_X] = col
-        return taring or flash > 0 or abs(g - self.grams) > 0.5
+        px[0:LOAD_H, LOAD_X:LOAD_X + 2] = col[:, None]
+        # A touch: an arrow comes down onto the paper (over the gap), then fades
+        dt = t - self.touch_at
+        if dt < TOUCH_SHOW:
+            y = int(round(-5 + 6 * ease(dt / 0.3)))
+            fade = 1.0 if dt < 0.45 else 1 - (dt - 0.45) / (TOUCH_SHOW - 0.45)
+            region = px[0:LOAD_H, LOAD_X - 1:LOAD_X + 2]
+            region *= 1 - 0.8 * fade
+            over(region, S.ARROW, 0, y, S.WARM, fade)
+        return taring or dt < TOUCH_SHOW or abs(g - self.grams) > 0.5
+
+    # Where the head is: a dot on each axis' track
+    def _pos(self, px, s: LimnState) -> bool:
+        if s.pos is None:
+            return False
+        for (x0, n), p, axis in zip(POS_TRACKS, s.pos, 'xyz'):
+            i = np.arange(n)
+            a = np.clip(1 - np.abs(i - min(1.0, max(0.0, p)) * (n - 1)), 0, 1)[:, None]
+            px[POS_ROW, x0:x0 + n] = np.asarray(S.DIM) * 0.6 * (1 - a) + np.multiply(S.AXES[axis], 0.7) * a
+        return False
 
     # The holders
     def _holders(self, px, s: LimnState, leds: dict, t: float) -> bool:
         moving = False
+        b = s.buttons
+        docking = bool(b) and b.mode == 'dock'
         for i, tool in enumerate(TOOLS):
             x = 1 + 3 * i
             state, digit = leds.get(f'holder_{tool}'), leds.get(f'ui_tool_{tool}')
-            if digit == 'target' and state != 'error':
+            if docking and b.pad == i + 1:
+                c, w = S.BLUE, 2
+            elif docking and state == 'occupied':
+                c, w = np.multiply(S.BLUE, breathe(t, 1.6, 0.25)), 2
+            elif digit == 'target' and state != 'error':
                 c, w = np.multiply(S.BLUE, breathe(t, 1.2, 0.3)), 2
             elif state == 'carried':
                 c, w = (np.multiply(S.GREEN, 0.6), 2) if s.tag_ok else (np.multiply(S.AMBER, breathe(t, 3, 0.4)), 2)
@@ -304,11 +368,11 @@ class LimnView:
                 w = 1 if state in ('missing', 'unknown') else 2
             else:
                 continue
-            moving |= digit == 'target' or state == 'carried' or bool(S.HOLDER.get(state, (0, 0))[1])
+            moving |= docking or digit == 'target' or state == 'carried' or bool(S.HOLDER.get(state, (0, 0))[1])
             px[HOLDER_ROW, x:x + w] = c
         return moving
 
-    # The rail: a plot's progress, else a march while busy; a touch ripples it
+    # The rail: a pad's hold, a plot's progress, else a march while busy; a touch ripples it
     def _rail(self, px, s: LimnState, leds: dict, kind: str, t: float) -> bool:
         i = np.arange(W)
         row = np.zeros((W, 3))
@@ -321,7 +385,18 @@ class LimnView:
                  'waiting': (S.AMBER, 2.5), 'prompt': (S.AMBER, 2.5), 'offline': (S.GREY, 1.5)}
         if s.lit and s.lit.get('taring') and kind not in march:
             march[kind] = (S.GOLD, 10)
-        if p is not None:
+        b = s.buttons
+        if b and b.pad is not None and b.hold < 1:
+            a = np.clip(b.hold * W - i, 0, 1)[:, None]
+            row = np.asarray(S.DIM) * (1 - a) + np.multiply(S.WARM, 0.6) * a
+            moving = True
+        elif b and t - b.fired_at < 0.6:
+            row = np.tile(np.multiply(S.GREEN, 0.6 * (1 - (t - b.fired_at) / 0.6)), (W, 1))
+            moving = True
+        elif b and t - b.refused_at < 0.6:
+            row = np.tile(np.multiply(S.ORANGE, 0.5 * blink(t - b.refused_at, 0.2)), (W, 1))
+            moving = True
+        elif p is not None:
             fill = max(0.0, min(1.0, p)) * W
             a = np.clip(fill - i, 0, 1)[:, None]
             row = np.asarray(S.DIM) * (1 - a) + np.multiply(S.AMBER, 0.55) * a
@@ -359,6 +434,9 @@ class LimnView:
         return moving
 
     def _choose(self, s: LimnState, leds: dict, t: float) -> tuple[tuple, Page]:
+        if _pads_active(s.buttons, t):
+            b = s.buttons
+            return ('pads', b.mode, b.pad), lambda t: self._pads(b, leds, t)
         if s.klipper == 'offline':
             return ('down', 'offline'), self._scroller('no moonraker', S.GREY)
         if s.klipper != 'ready':
@@ -383,22 +461,25 @@ class LimnView:
             return ('icon', icon), lambda t: self._icon(icon, _digit(leds), t)
         p = s.progress
         carried = _carried(leds)
-        slides = [('clock', 20.0), ('limn', 3.0)]
+        name = ((s.tools.get(str(carried)) or {}).get('name') or '') if carried else ''
+        job = PurePosixPath(s.job).stem
         if p is not None:
-            job = PurePosixPath(s.job).stem
             slides = [('pct', 5.0)] + ([('job', (text(job).shape[1] + W) / SCROLL)] if job else [])
             slides += [('tool', 4.0)] if carried else []
         elif carried:
-            slides = [('tool', 10.0), ('clock', 4.0)]
-        name, start = self._rotate(slides, t)
+            slides = [('tool', 15.0)] + ([('pen', (text(name).shape[1] + W) / SCROLL)] if name else [])
+        else:
+            slides = [('blank', 180.0), ('limn', 3.0)]
+        slide, start = self._rotate(slides, t)
         pages = {
-            'clock': lambda t: self._clock(t),
-            'limn': lambda t: self._words('limn', S.WARM, breathe(t, 3.0, 0.4)),
+            'blank': lambda t: (np.zeros((STAGE_H, W, 3)), False),
+            'limn': lambda t: self._words('limn', S.WARM, breathe(t - start, 3.0, 0.0)),
             'pct': lambda t: self._percent(p or 0.0),
-            'job': self._scroller(PurePosixPath(s.job).stem, S.AMBER, start + SLIDE),
+            'job': self._scroller(job, S.AMBER, start + SLIDE),
+            'pen': self._scroller(name, S.WARM, start + SLIDE),
             'tool': lambda t: self._tool(carried, leds, s, t),
         }
-        return (name,), pages[name]
+        return (slide,), pages[slide]
 
     def _rotate(self, slides: list[tuple[str, float]], t: float) -> tuple[str, float]:
         '''-> (the slide now, when it started).'''
@@ -416,13 +497,12 @@ class LimnView:
         return slides[0][0], start
 
     # The pages: t -> (7 x 16 x 3, moving)
-    def _scroller(self, words: str, color, start: float = 0.0, loop: bool = True) -> Page:
+    def _scroller(self, words: str, color, start: float = 0.0) -> Page:
         m = text(words)
 
         def page(t):
             img = np.zeros((STAGE_H, W, 3))
-            span = m.shape[1] + W
-            x = W - int((t - start) * SCROLL) % span if loop else W - int((t - start) * SCROLL)
+            x = W - int((t - start) * SCROLL) % (m.shape[1] + W)
             over(img, m, x, 0, color)
             return img, True
         return page
@@ -433,19 +513,9 @@ class LimnView:
         over(img, m, (W - m.shape[1]) // 2, 0, np.multiply(color, level))
         return img, True
 
-    def _clock(self, t: float) -> tuple[np.ndarray, bool]:
-        img = np.zeros((STAGE_H, W, 3))
-        now = time.localtime()
-        hh, mm = small(f'{now.tm_hour:02d}'), small(f'{now.tm_min:02d}')
-        over(img, hh, 0, 1, np.multiply(S.AMBER, 0.6))
-        over(img, mm, 9, 1, np.multiply(S.AMBER, 0.6))
-        over(img, small(':'), 8, 1, np.multiply(S.GOLD, 0.5 * blink(time.time(), 1.0)))
-        return img, False
-
     def _percent(self, p: float) -> tuple[np.ndarray, bool]:
         img = np.zeros((STAGE_H, W, 3))
-        n = min(99, int(p * 100))
-        digits = str(n)
+        digits = str(min(99, int(p * 100)))
         x = 0 if len(digits) == 2 else 6
         for ch in digits:
             over(img, S.DIGITS[ch], x, 0, S.AMBER)
@@ -482,6 +552,29 @@ class LimnView:
             over(img, DIGIT_OF(digit[0]), 10, 0, np.multiply(dcolor, blink(t, dperiod, 0.6) if dperiod else 0.8))
         return img, bool(period) or bool(digit and S.DIGIT.get(digit[1], (0, 0))[1])
 
+    def _pads(self, b: ButtonsUI, leds: dict, t: float) -> tuple[np.ndarray, bool]:
+        '''The touch pads: what the pad held will do (its hold fills the rail), dock mode's choice.'''
+        img = np.zeros((STAGE_H, W, 3))
+        fired = t - b.fired_at < 1.0
+        refused = t - b.refused_at < 1.0
+        color = S.GREEN if fired else (S.ORANGE if refused else S.WARM)
+        level = 1.0 if fired or refused or b.hold >= 1 else 0.45 + 0.4 * b.hold
+        action = b.action if b.pad is not None or fired or refused else ('dock' if b.mode == 'dock' else None)
+        if action == 'pick' and b.tool:
+            over(img, DIGIT_OF(b.tool), 1, 0, np.multiply(S.BLUE if not (fired or refused) else color, level))
+            over(img, layer(S.ICONS['dock'], '#'), 8, 0, np.multiply(color, level))
+        elif action == 'undock':
+            over(img, layer(S.ICONS['undock'], '#'), 1, 0, np.multiply(color, level))
+            if b.tool:
+                over(img, DIGIT_OF(b.tool), 10, 0, np.multiply(S.WARM, 0.6))
+        elif action == 'dock':
+            a = layer(S.ICONS['dock'], '#')
+            over(img, a, (W - a.shape[1]) // 2, 0, np.multiply(S.BLUE, breathe(t, 1.6, 0.4)))
+        elif action in S.ICONS:
+            a = layer(S.ICONS[action], '#')
+            over(img, a, (W - a.shape[1]) // 2, 0, np.multiply(color, level))
+        return img, True
+
     def _change(self, leds: dict, t: float) -> tuple[np.ndarray, bool]:
         '''A tool change: the target's number, chevrons toward or off the dock, the traffic light.'''
         img = np.zeros((STAGE_H, W, 3))
@@ -489,8 +582,7 @@ class LimnView:
         if d:
             over(img, DIGIT_OF(d[0]), 1, 0, np.multiply(S.BLUE, breathe(t, 1.2, 0.45)))
         red, yellow, green = (leds.get(f'ui_traffic_{c}') for c in ('red', 'yellow', 'green'))
-        lights = ((1, S.RED, red), (3, S.YELLOW, yellow), (5, S.GREEN, green))
-        for y, color, on in lights:
+        for y, color, on in ((1, S.RED, red), (3, S.YELLOW, yellow), (5, S.GREEN, green)):
             level = 0.06 if not on else (blink(t, 0.6) if on == 'blink' else 1.0)
             img[y, 13:15] = np.multiply(color, max(0.06, level))
         x, y = grid(5, 7)

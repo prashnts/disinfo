@@ -22,24 +22,29 @@ def test_sign_shape_follows_the_alert():
     assert octa[2, 0, 0] > 4 * octa[2, 0, 1] and tri[5, 0, 0] > tri[5, 0, 2]   # red; amber
 
 
-def test_key_turns_across_the_slot():
+def test_key_turns_anticlockwise_from_the_slot():
     view = LimnView()
     x, y, n = KEY_BOX
-    open_ = view(LimnState(key='unlocked'), 0.0)[0][y:y + n, x:x + n].sum(axis=2)
+    key = lambda px: px[y:y + n, x:x + n].sum(axis=2)
+    open_ = key(view(LimnState(key='unlocked'), 0.0)[0])
     view(LimnState(key='locked'), 1.0)
-    _, moving = view(LimnState(key='locked'), 1.4)
-    locked = view(LimnState(key='locked'), 3.0)[0][y:y + n, x:x + n].sum(axis=2)
-    assert moving
-    assert open_[:, 2:4].sum() > open_[2:4, :].sum()        # along the slot
-    assert locked[2:4, :].sum() > locked[:, 2:4].sum()      # across it
+    mid, moving = view(LimnState(key='locked'), 1.4)
+    locked = key(view(LimnState(key='locked'), 3.0)[0])
+    assert moving and n == 5
+    assert open_[2].sum() > open_[:, 2].sum()               # along the slot (horizontal)
+    assert locked[:, 2].sum() > locked[2].sum()             # across it
+    assert key(mid)[0, 4] > key(mid)[0, 0]                  # anticlockwise: the right end goes up
 
 
-def test_touch_flashes_the_load_column_and_ripples_the_rail():
+def test_touch_brings_an_arrow_down_and_ripples_the_rail():
     view = LimnView()
     lit = {'connected': True, 'grams': 0.0, 'touches': 3}
-    calm = view(LimnState(lit=lit), 0.0)[0]
-    px, moving = view(LimnState(lit={**lit, 'touches': 4}), 0.05)
-    assert moving and px[0:6, 15].sum() > calm[0:6, 15].sum() + 1 and px[RAIL_ROW].sum() > 0
+    view(LimnState(lit=lit), 0.0)
+    view(LimnState(lit={**lit, 'touches': 4}), 0.05)
+    px, moving = view(LimnState(lit={**lit, 'touches': 4}), 0.4)
+    assert moving and px[0:6, 14].sum() > 1.5 and px[0:6, 13].sum() > 0.5      # the arrow, 3 wide
+    px, moving = view(LimnState(lit={**lit, 'touches': 4}), 2.0)
+    assert not px[0:6, 13].any()
 
 
 def test_holders_and_ticker():
@@ -82,3 +87,59 @@ def test_a_held_touch_flashes_once():
     for k in range(60):
         px, moving = view(LimnState(lit=lit), k / 10)
     assert not moving and px[0, 15].sum() > 1 and not px[8].any()
+
+
+def test_idle_leaves_only_the_sign():
+    view = LimnView()
+    leds = {'holder_41': 'occupied', 'ui_alert': 'warn'}
+    awake = view(LimnState(leds=leds, pos=(0.5, 0.5, 0.5), changed_at=0.0), 10.0)[0]
+    asleep = view(LimnState(leds=leds, pos=(0.5, 0.5, 0.5), changed_at=0.0), 400.0)[0]
+    asleep = view(LimnState(leds=leds, pos=(0.5, 0.5, 0.5), changed_at=0.0), 410.0)[0]
+    assert awake[6:].any() and not asleep[6:].any() and asleep[:6, :7].any() and not asleep[:, 7:].any()
+
+
+def test_demo_is_under_a_minute_and_draws():
+    assert fake.DEMO_SPAN < 60
+    view = LimnView()
+    for k in range(int(fake.DEMO_SPAN * 5)):
+        px, _ = view(fake.demo_at(k / 5, k / 5), k / 5)
+        assert 0 <= px.min() and px.max() <= 1
+
+
+class FakePads:
+    def __init__(self):
+        self.touched, self.lit = set(), set()
+
+    def read(self):
+        return set(self.touched)
+
+    def leds(self, on):
+        self.lit = set(on)
+
+
+def test_pads_fire_on_hold_and_dock_mode_picks():
+    from dipanel.limn.buttons import Buttons
+    sent, pads = [], FakePads()
+    b = Buttons(pads, sent.append)
+    leds = {'holder_41': 'occupied', 'holder_42': 'carried', 'holder_43': 'occupied'}
+    s = LimnState(leds=leds, key='locked')
+    pads.touched = {1}
+    b.update(s, 0.0)
+    assert b.update(s, 0.5).hold < 1 and not sent             # not yet: hold it
+    b.update(s, 0.9)
+    assert sent == ['K_UNLOCK']
+    pads.touched = set()
+    b.update(s, 1.0)
+    pads.touched = {4}
+    assert b.update(s, 2.0).mode == 'dock' and pads.lit == {1, 3, 4, 6}
+    pads.touched = set()
+    b.update(s, 2.1)
+    assert pads.lit == {1, 3, 6}                               # holders with a pen home, 6: one carried
+    pads.touched = {3}
+    b.update(s, 3.0)
+    b.update(s, 3.9)
+    assert sent[-1] == 'DOCK T=43' and b.ui.mode == 'main'
+    pads.touched = {2}
+    b.update(LimnState(leds=leds, printing=True), 5.0)
+    b.update(LimnState(leds=leds, printing=True), 6.0)
+    assert sent[-1] == 'DOCK T=43' and b.ui.refused_at == 6.0  # nothing while a plot runs
