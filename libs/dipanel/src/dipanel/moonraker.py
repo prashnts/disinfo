@@ -49,5 +49,11 @@ class Moonraker:
                 self.klippy = False
                 self.changed_at = time.monotonic()
 
+    def script(self, gcode: str):
+        '''Runs G-code (printer.gcode.script); the answer isn't waited for.'''
+        self._id = getattr(self, '_id', 100) + 1
+        self.ws.send(json.dumps({'jsonrpc': '2.0', 'method': 'printer.gcode.script',
+                                 'params': {'script': gcode}, 'id': self._id}))
+
     def get(self, name: str, field: str, default=None):
         return self.status.get(name, {}).get(field, default)

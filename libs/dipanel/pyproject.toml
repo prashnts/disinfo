@@ -12,6 +12,7 @@ dependencies = [
 
 [project.optional-dependencies]
 unicorn = ["spidev"]
+touch = ["smbus2"]
 
 [project.scripts]
 dipanel-limn = "dipanel.limn.__main__:main"
