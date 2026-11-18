@@ -659,13 +659,10 @@ class Buzzer:
             while self._buffer:
                 self.active = True
                 self._stop = False
-                for note, dur in self._buffer[0][1]:
-                    if self._stop:
-                        break
-                    if note == 'REST':
-                        time.sleep(dur / 1000)
-                    else:
-                        self.spk.tone(note if isinstance(note, int) else ModulinoBuzzer.NOTES[note], dur - 5, blocking=True)
+                try:
+                    self.spk.play(self._buffer[0][1], lambda: self._stop)
+                except OSError as e:    # a bus hiccup costs this sound, not the thread
+                    print('[Buzzer] Play failed', str(e))
                 if self._buffer:
                     self._buffer.pop(0)
             self.active = False
