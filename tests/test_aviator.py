@@ -249,7 +249,7 @@ def test_stars_and_moon():
     t = time.time()
     # Polaris stays at the latitude's height, due north, whenever it is.
     for dt in (0, 3 * 3600, 9 * 3600):
-        az, alt, mag = astro.stars_at(t + dt, lat, lon)
+        az, alt, mag, _ = astro.stars_at(t + dt, lat, lon)
         i = list(mag).index(pytest.approx(2.0))
         assert alt[i] == pytest.approx(lat, abs=1.5) and (az[i] < 3 or az[i] > 357)
     # Only what's over the horizon.

@@ -1431,7 +1431,9 @@ def view_from(fs: FrameState, clear: tuple | None = None, place: tuple | None = 
 
     # Stars once the sun is well down (dimmed by the cloud), the moon where it is, fainter in daylight.
     clear_sky = (1 - 0.9 * lk.cloud) * max(1 - 2 * wet, 0)
+    astro.draw_milky_way(ctx, now, fs.config.latitude, fs.config.longitude, to_px, in_view, min(max((-se - 12) / 6, 0), 1) * clear_sky)
     astro.draw_stars(ctx, now, fs.config.latitude, fs.config.longitude, to_px, in_view, min(max((-se - 3) / 12, 0), 1) * clear_sky)
+    astro.draw_planets(ctx, now, fs.config.latitude, fs.config.longitude, to_px, in_view, min(max((-se + 1) / 7, 0), 1) * clear_sky)
     mb, me, phase = astro.moon_at(now, fs.config.latitude, fs.config.longitude)
     if me > -1 and in_view(mb, 10):
         mx, my = to_px(mb, max(me, 0))
