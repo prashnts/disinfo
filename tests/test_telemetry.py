@@ -38,7 +38,8 @@ def test_timer_encoder_restart(monkeypatch):
     fs = NS(config=NS(name='desk'), tick=0)
     turn = lambda pos, at: (send(m, remote={'encoder': {'position': pos, 'updated_at': at}, 'updated_at': at}), timer.timer_view(fs))
     st = timer.states['desk']
-    # Seen first at 40 (the renderer started after the turns): no turn. Then two clicks.
+    # Drawn before any telemetry (the default 0 at 0), then seen at 40 (the renderer started after the turns): no turn.
+    timer.timer_view(fs)
     turn(40, 100.0)
     assert st.duration == 0
     turn(42, 101.0)

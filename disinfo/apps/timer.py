@@ -270,8 +270,9 @@ def timer_view(fs: FrameState):
     encoder = TelemetryStateManager(fs.config.name).get_state(fs).remote.encoder
     encoder_pos = encoder.position
 
-    if state.last_encoder_at is None or encoder.updated_at < state.last_encoder_at:
-        # First seen, or the client restarted (its clock and the position start over): where it is now is no turn.
+    if not state.last_encoder_at or encoder.updated_at < state.last_encoder_at:
+        # First seen (0: the default, before any telemetry), or the client restarted (its clock and the position start
+        # over): where it is now is no turn.
         state.last_encoder = encoder.position
         state.last_encoder_at = encoder.updated_at
     elif encoder.updated_at != state.last_encoder_at:
