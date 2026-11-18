@@ -28,7 +28,7 @@ from disinfo.screens.solar.app import sky_color
 from .state import ADSBxStateManager, OpenedStateManager, DEMO_S, SKY_HOLD, live
 from .colors import marker_color
 from .utils import airports, local_xy, bearing
-from . import app, astro, skylook, skyline, weather, lightning, hand, eiffel, trip, sats
+from . import app, astro, birds, rainbow, skylook, skyline, weather, lightning, hand, eiffel, trip, sats
 
 
 horizon = 0.5           # of the height, from the top
@@ -1448,6 +1448,10 @@ def view_from(fs: FrameState, clear: tuple | None = None, place: tuple | None = 
 
     if 'rain' not in off:
         rain(ctx, yaw, fov, w, hz, to_px, tint)
+    # A rainbow opposite the sun when it shines through the rain (rainbow.py); birds by day (birds.py).
+    rainbow.draw(ctx, sb, se, rainbow.strength(se, wet * (1 - snow), seen.sun), to_px, in_view)
+    if birds.draw(ctx, now, se, wet, to_px, in_view, (0.08, 0.08, 0.1)) and not demo:
+        app._moving[fs.config.name] = True
 
     sunlit = sky_light(lk)
     if show_planes and seen.trails and 'clouds' not in off:
