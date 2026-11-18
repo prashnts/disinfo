@@ -10,7 +10,7 @@ from discore.data_structures import FrameState
 from .state import ADSBxStateManager, OpenedStateManager
 from . import sky
 
-glance, stay = 8, 45    # s: on the map to see where the plane is, then in the sky on it
+glance, stay = 8, 90    # s: on the map to see where the plane is, then in the sky on it
 near_km = 25            # without watched planes, the nearest in the air within that
 _on = {}                # screen -> [the plane, since, the ones shown lately]
 
