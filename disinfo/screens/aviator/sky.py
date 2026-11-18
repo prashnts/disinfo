@@ -46,6 +46,10 @@ show_lead, show_back = 60, 30           # s: turning to the Eiffel tower before 
 show_fov = (5, 12)     # zoomed in and out on it while it sparkles, every show_breathe s
 show_breathe = 110
 sat_fov = 40            # following a satellite passing, nothing else on
+bow_fov = 100           # a rainbow, all of it
+bow_min = 0.3           # how strong it has to be for the view to turn to it
+bow_for, bow_gap = 600, 1800    # s: looking at it, then not again before that long without one
+_bow = {}               # screen -> [second, bearing to turn to, spell's start, last seen]
 home_ground = 47        # m above the sea
 compass = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
 horizon_color = (1, 1, 1, 0.25)
@@ -983,6 +987,27 @@ def show(se: float, now: float) -> tuple[float, float] | None:
             return k * k * (3 - 2 * k), u
     return None
 
+def bow_strength(sb: float, se: float, seen: skylook.Seen, radar: bool = True) -> float:
+    # The rain: the fused rate, or the radar's showers on the side the bow is (one shower is too local for the fusion).
+    mm = max(seen.wet * skylook.skystate.rain_home_mm, weather.rain_toward(sb + 180) if radar else 0)
+    return rainbow.strength(se, mm * (1 - seen.snow), seen.sun, seen.broken)
+
+def bow_out(fs: FrameState) -> float | None:
+    '''The bearing to turn to for a rainbow: for its first bow_for s, once per spell of showers (bow_gap s apart).'''
+    now = time.time()
+    b = _bow.setdefault(fs.config.name, [0, None, 0, -bow_gap])
+    if b[0] != int(now):
+        sun = get_position(fs.now.astimezone(UTC), fs.config.longitude, fs.config.latitude)
+        sb, se = (math.degrees(sun['azimuth']) + 180) % 360, math.degrees(sun['altitude'])
+        radar = 'rain' not in OpenedStateManager().get_state(fs).of('off', fs)
+        out = bow_strength(sb, se, skylook.seen(fs), radar) >= bow_min
+        if out:
+            if now - b[3] > bow_gap:
+                b[2] = now
+            b[3] = now
+        b[:2] = int(now), (sb + 180) % 360 if out and now - b[2] < bow_for else None
+    return b[1]
+
 def look(fs: FrameState, st, clear: tuple, w: int) -> tuple[float, float, float]:
     # Held still while what it looks at stays in view: zoomed on the plane of a card the first time it's on top,
     # then turned only when the followed plane leaves the clear box, or the planes seen move a quarter view away.
@@ -993,7 +1018,8 @@ def look(fs: FrameState, st, clear: tuple, w: int) -> tuple[float, float, float]
     middle = (clear[0] + clear[2]) / 2 - w / 2
     at = (clear[1] + clear[3]) / 2 / fs.config.height
     storm = lightning.aim(time.time(), view_fov)
-    if storm and followed not in OpenedStateManager().get_state(fs).opened:
+    bow = bow_out(fs)
+    if (storm or bow is not None) and followed not in OpenedStateManager().get_state(fs).opened:
         followed = None
     lift = _lift.setdefault(fs.config.name, [0, 0, time.monotonic()])
     lift[0] = 0
@@ -1028,6 +1054,12 @@ def look(fs: FrameState, st, clear: tuple, w: int) -> tuple[float, float, float]
         rest = OpenedStateManager().get_state(fs).of('horizon', fs) or horizon
         fov = fov + (zoom - fov) * k
         return yaw, fov, rest + (tilt_to(1, fov, at) - rest) * k
+    if bow is not None:
+        # The whole arc in the clear box, its top in the upper half.
+        fov, e, at = bow_fov, 42 - sun[1], at / 2
+        _held[fs.config.name] = yaw = bow - middle / w * fov
+        lift[0] = lift_for(e, at)
+        return yaw, fov, tilt_to(e, fov, at, lift[0])
     if not any(h in st.planes for h in st.watched) and (pas := sats.best(time.time(), fs.config.latitude,
                                                                           fs.config.longitude, _eye['m'], sun[1])):
         # Nothing else on: the brightest satellite passing, in the clear box, turned to when it's a quarter view
@@ -1449,9 +1481,7 @@ def view_from(fs: FrameState, clear: tuple | None = None, place: tuple | None = 
     if 'rain' not in off:
         rain(ctx, yaw, fov, w, hz, to_px, tint)
     # A rainbow opposite the sun when it shines through the rain (rainbow.py); birds by day (birds.py).
-    # The rain: the fused rate, or the radar's showers on the side the bow is (one shower is too local for the fusion).
-    bow_mm = max(wet * skylook.skystate.rain_home_mm, 0 if demo or 'rain' in off else weather.rain_toward(sb + 180))
-    rainbow.draw(ctx, sb, se, rainbow.strength(se, bow_mm * (1 - snow), seen.sun, seen.broken), to_px, in_view)
+    rainbow.draw(ctx, sb, se, bow_strength(sb, se, seen, not demo and 'rain' not in off), to_px, in_view)
     if birds.draw(ctx, now, se, wet, to_px, in_view, (0.08, 0.08, 0.1)) and not demo:
         app._moving[fs.config.name] = True
 
@@ -1621,7 +1651,8 @@ def free(fs: FrameState, now: float) -> bool:
     m = OpenedStateManager().get_state(fs)
     (started, scene), held = m.of('demo', fs), m.of('sky', fs)
     demo = started is not None and now - started < (SKY_HOLD if scene else DEMO_S)
-    return not (demo or held and now - held['at'] < SKY_HOLD or app.following(fs) or lightning.aim(now, view_fov) or hand.active(fs))
+    return not (demo or held and now - held['at'] < SKY_HOLD or app.following(fs) or lightning.aim(now, view_fov) or hand.active(fs)
+                or bow_out(fs) is not None)
 
 def trip_now(fs: FrameState, now: float) -> trip.Trip | None:
     ready = lambda name: skyline.vantage(next(m for m in landmarks if m[0] == name), now) is not None

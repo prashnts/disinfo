@@ -141,6 +141,7 @@ def test_views_take_turns(monkeypatch):
     monkeypatch.setattr(app, 'live', lambda fs, **kw: None)
     monkeypatch.setattr(app.lightning, 'storm', lambda now: None)
     monkeypatch.setattr(app.link, 'on', lambda fs: False)
+    monkeypatch.setattr(app.link, 'bow', lambda fs: False)
     fs = NS(config=NS(name='distudy', aviator_views=['map', 'sky', 'solar']))
     seen = set()
     for k in range(3):
@@ -687,6 +688,7 @@ def test_link_glances_at_the_map_then_the_sky(monkeypatch):
     monkeypatch.setattr(link, 'ADSBxStateManager', lambda: type('m', (), {'get_state': lambda self, fs: st})())
     monkeypatch.setattr(link, 'OpenedStateManager', lambda: type('m', (), {'get_state': lambda self, fs: OpenedState()})())
     monkeypatch.setattr(link, 'eiffel', lambda fs: False)
+    monkeypatch.setattr(link, 'bow', lambda fs: False)
     monkeypatch.setattr(link, '_on', {})
     fs = type('fs', (), {'config': type('c', (), {'name': 'test.link'})})()
     assert link.plane(fs, None) == 'a' and link.phase(fs) == 'map'
@@ -745,3 +747,29 @@ def test_rainbow_from_a_local_shower(monkeypatch):
     assert rainbow.strength(15, 0.5, 0.0, 0.9) > 0.5        # the model hides the sun, the light says it's out
     assert rainbow.strength(15, 0.5, 0.0, 0.1) == 0
     assert rainbow.strength(15, 0.1, 1.0) == 0 and rainbow.strength(50, 0.5, 1.0) == 0
+
+def test_view_turns_to_the_rainbow(monkeypatch):
+    import datetime as dt
+    from types import SimpleNamespace as NS
+    from disinfo.screens.aviator import sky
+    now = [dt.datetime(2026, 11, 18, 13, 50, tzinfo=dt.timezone.utc).timestamp()]
+    fs = NS(now=dt.datetime.fromtimestamp(now[0], dt.timezone.utc), config=NS(name='t', latitude=48.85, longitude=2.4, height=64))
+    manager = NS(get_state=lambda fs: NS(of=lambda key, fs: () if key == 'off' else None, opened=()))
+    monkeypatch.setattr(sky, 'OpenedStateManager', lambda: manager)
+    monkeypatch.setattr(sky.time, 'time', lambda: now[0])
+    monkeypatch.setattr(sky, '_bow', {})
+    monkeypatch.setattr(sky.app, 'following', lambda fs: None)
+    monkeypatch.setattr(sky.lightning, 'aim', lambda *a: None)
+    monkeypatch.setattr(sky.skylook, 'seen', lambda fs: NS(wet=0, snow=0, sun=1.0, broken=0.5))
+    mm = [0.5]
+    monkeypatch.setattr(sky.weather, 'rain_toward', lambda b: mm[0])
+    yaw, fov, tl = sky.look(fs, NS(planes={}, watched=[]), (0, 0, 256, 64), 256)
+    assert abs(sky.wrap(yaw - 34)) < 3 and fov == sky.bow_fov
+    # Its top in the frame.
+    assert sky.tilt[0] <= tl <= sky.tilt[1] and sky.bow_out(fs) is not None
+    now[0] += sky.bow_for + 1       # looked long enough, however long the showers last
+    assert sky.bow_out(fs) is None
+    mm[0], now[0] = 0, now[0] + 1
+    assert sky.bow_out(fs) is None
+    mm[0], now[0] = 0.5, now[0] + sky.bow_gap + 1       # the next spell
+    assert sky.bow_out(fs) is not None

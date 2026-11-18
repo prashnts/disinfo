@@ -1,5 +1,5 @@
 '''The planes and the sky linked: one plane at a time, a glance at the map to see where it is, then the sky on it.
-The default while no view is pressed. The Eiffel tower sparkling wins over all but a tapped plane.'''
+The default while no view is pressed. The Eiffel tower sparkling or a rainbow wins over all but a tapped plane.'''
 import time
 
 from suncalc import get_position
@@ -22,14 +22,20 @@ def eiffel(fs: FrameState) -> bool:
     sun = get_position(fs.now.astimezone(clock.UTC), fs.config.longitude, fs.config.latitude)
     return sky.show(sun['altitude'] * 57.29578, time.time()) is not None
 
+def bow(fs: FrameState) -> bool:
+    # A rainbow to look at, on a screen with the sky view on.
+    return 'sky' in fs.config.aviator_views and 'sky' not in OpenedStateManager().get_state(fs).of('views_off', fs) \
+        and sky.bow_out(fs) is not None
+
 def plane(fs: FrameState, first: str | None) -> str | None:
     '''The plane the show is on: first (a card's, one overhead) at once, else kept glance + stay s, then the next
     of the watched and the nearest, the ones not shown lately first.'''
     st, now = ADSBxStateManager().get_state(fs), time.monotonic()
     c = _on.setdefault(fs.config.name, [None, 0, []])
-    if first and first not in OpenedStateManager().get_state(fs).opened and eiffel(fs):
+    event = eiffel(fs) or bow(fs)
+    if first and first not in OpenedStateManager().get_state(fs).opened and event:
         first = None
-    if first is None and eiffel(fs):
+    if first is None and event:
         c[0] = None
         return None
     if first and first != c[0]:

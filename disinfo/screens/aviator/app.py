@@ -567,7 +567,7 @@ def view_mode(fs: FrameState) -> str:
         mode = 'sky'
     elif held:
         mode = pressed
-    elif linked and link.eiffel(fs):
+    elif linked and link.eiffel(fs) or link.bow(fs):
         mode = 'sky'
     else:
         turns = [v for v in views if v not in m.of('views_off', fs)] or ['solar']
