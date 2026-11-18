@@ -729,3 +729,19 @@ def test_trip_legs():
     assert trip.legs(t, 100 + there)[0].there and trip.legs(t, 100 + there)[0].k == 1
     cut = trip.until_back(t, 100 + there + 5)
     assert trip.length(cut) == pytest.approx(trip.length(t) - 60 + 6)
+
+def test_rainbow_from_a_local_shower(monkeypatch):
+    # The radar sees a shower north-east only; the sun is low in the south-west.
+    import numpy as np
+    from disinfo.screens.aviator import rainbow, weather
+    g = np.zeros((300, 300), np.float32)
+    g[140:146, 155:161] = 2         # 0.5 mm/h, 5-10 km east and 4-10 km north
+    monkeypatch.setattr(weather, 'rain_doc', lambda: {'at': 1, 'half_km': 150, 'px_km': 1.0, 'scale': 4})
+    monkeypatch.setattr(weather, 'grey_of', lambda doc: g)
+    monkeypatch.setattr(weather, '_profiles', {})
+    monkeypatch.setattr(weather, '_toward', (None, 0.0))
+    assert weather.rain_toward(45) == pytest.approx(0.5)
+    assert weather.rain_toward(225) == 0
+    assert rainbow.strength(15, 0.5, 0.0, 0.9) > 0.5        # the model hides the sun, the light says it's out
+    assert rainbow.strength(15, 0.5, 0.0, 0.1) == 0
+    assert rainbow.strength(15, 0.1, 1.0) == 0 and rainbow.strength(50, 0.5, 1.0) == 0

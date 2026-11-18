@@ -356,6 +356,8 @@ rain_bins = (8, 18, 32, 50, 80)         # km
 cloud_bins = (10, 30, 60, 100)
 rain_full = 8           # mm/h that is full strength
 _profiles = {}          # kind -> (at, (bearings, values [bearing, bin]))
+_rain_grid = []         # the latest rain [grey, doc]
+_toward = (None, 0.0)   # (at, bearing), its mm/h
 
 def polar(grey, doc: dict, bins: tuple) -> 'numpy.ndarray':
     import numpy as np
@@ -386,12 +388,31 @@ def sky_profile(kind: str):
         values = np.clip(polar(g, doc, rain_bins) / doc.get('scale', scale) / rain_full, 0, 1)
         n = g.shape[0]
         home_mm = float(g[n // 2 - 1:n // 2 + 1, n // 2 - 1:n // 2 + 1].max()) / doc.get('scale', scale)
+        _rain_grid[:] = g, doc
     else:
         f = floor_of(g)
         values = np.clip((polar(g, doc, cloud_bins) - f) / (255 - f), 0, 1) ** 1.3
         home_mm = 0.0
     _profiles[kind] = doc['at'], (values.astype(np.float32), home_mm)
     return _profiles[kind][1]
+
+def rain_toward(bearing: float, spread: float = 45, km: float = 15) -> float:
+    '''mm/h of the showers near home on that side (bearing ± spread), or over home: local rain the models and the
+    stations miss. The 95th percentile: a shower a few km wide counts, a stray pixel doesn't.'''
+    global _toward
+    import numpy as np
+    if not (prof := sky_profile('rain')):
+        return 0.0
+    g, doc = _rain_grid
+    key = doc['at'], round(bearing) % 360
+    if _toward[0] != key:
+        n, r = g.shape[0] // 2, int(km / doc['px_km'])
+        row, col = np.mgrid[-r:r, -r:r]
+        x, y = (col + 0.5) * doc['px_km'], -(row + 0.5) * doc['px_km']      # km east and north of home
+        off = (np.degrees(np.arctan2(x, y)) - bearing + 180) % 360 - 180
+        there = g[n - r:n + r, n - r:n + r][(np.hypot(x, y) <= km) & (np.abs(off) <= spread)]
+        _toward = key, max(prof[1], float(np.percentile(there, 95)) / doc.get('scale', scale))
+    return _toward[1]
 
 def along(values, bearings):
     '''values [bearing, bin] at these bearings (degrees, any number of them): [n, bin], linear between the profile's.'''

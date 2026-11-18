@@ -1449,7 +1449,9 @@ def view_from(fs: FrameState, clear: tuple | None = None, place: tuple | None = 
     if 'rain' not in off:
         rain(ctx, yaw, fov, w, hz, to_px, tint)
     # A rainbow opposite the sun when it shines through the rain (rainbow.py); birds by day (birds.py).
-    rainbow.draw(ctx, sb, se, rainbow.strength(se, wet * (1 - snow), seen.sun), to_px, in_view)
+    # The rain: the fused rate, or the radar's showers on the side the bow is (one shower is too local for the fusion).
+    bow_mm = max(wet * skylook.skystate.rain_home_mm, 0 if demo or 'rain' in off else weather.rain_toward(sb + 180))
+    rainbow.draw(ctx, sb, se, rainbow.strength(se, bow_mm * (1 - snow), seen.sun, seen.broken), to_px, in_view)
     if birds.draw(ctx, now, se, wet, to_px, in_view, (0.08, 0.08, 0.1)) and not demo:
         app._moving[fs.config.name] = True
 

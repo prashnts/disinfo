@@ -7,11 +7,15 @@ import cairocffi as cairo
 bands = [(40.7, (0.55, 0.35, 0.9)), (41.1, (0.3, 0.5, 1)), (41.5, (0.35, 0.9, 0.4)), (41.9, (1, 0.9, 0.3)), (42.3, (1, 0.35, 0.25))]
 second = [(51.0, (1, 0.35, 0.25)), (51.6, (1, 0.9, 0.3)), (52.2, (0.35, 0.9, 0.4)), (52.8, (0.3, 0.5, 1))]
 
-def strength(se: float, wet: float, sun: float | None) -> float:
-    '''0..1: how much of a bow; fading as the sun nears 42° high and when it's veiled.'''
-    if not (0 < se < 42) or wet < 0.03:
+min_mm, full_mm = 0.2, 0.8      # mm/h: a shower is enough, and the radar's first step is 0.25
+
+def strength(se: float, mm: float, sun: float | None, broken: float | None = None) -> float:
+    '''0..1: how much of a bow from the rain (mm/h); fading as the sun nears 42° high and when it's veiled. The light
+    going up and down (broken) says the sun comes through, even when the model has it hidden.'''
+    if not (0 < se < 42) or mm < min_mm:
         return 0.0
-    return min(wet * 4, 1) * (1 if sun is None else min(max((sun - 0.2) / 0.5, 0), 1)) * min((42 - se) / 10, 1)
+    lit = 1 if sun is None else min(max((max(sun, broken or 0) - 0.2) / 0.5, 0), 1)
+    return min(mm / full_mm, 1) * lit * min((42 - se) / 10, 1)
 
 def circle(az0: float, el0: float, r: float, n: int = 120):
     '''(bearing, altitude) around a sky point at r degrees.'''
