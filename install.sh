@@ -39,8 +39,8 @@ cat << 'EOF' > ~/disinfo/.config.json
 {
     "pw_api_key": "x",
     "pw_unit": "ca",
-    "ha_base_url": "10.0.1.207:8123",
-    "ha_mqtt_host": "10.0.1.207",
+    "ha_base_url": "homeassistant.local:8123",
+    "ha_mqtt_host": "homeassistant.local",
     "ha_mqtt_port": 1883,
     "ha_mqtt_username": "x",
     "ha_mqtt_password": "x",
