@@ -7,7 +7,7 @@ discore on small standalone panels: its own draw loop, no Redis, no disinfo serv
 
 1. `/boot/firmware/config.txt`: `dtparam=spi=on` (the HAT), `dtparam=i2c_arm=on` (Touch pHAT, optional). Reboot.
 2. uv: `curl -LsSf https://astral.sh/uv/install.sh | sh`
-3. From the laptop: `libs/dipanel/deploy/deploy.sh [pi@10.0.1.107]` (SSH options in `$DIPANEL_SSH`).
+3. From the laptop: `libs/dipanel/deploy/deploy.sh pi@<limn-pi>` (or set `$DIPANEL_HOST`; SSH options in `$DIPANEL_SSH`).
    It copies `libs/discore` + `libs/dipanel` to `~/dipanel`, then runs `install.sh` there: spi/i2c groups,
    venv, `dipanel.service` (`dipanel-limn --url ws://127.0.0.1:7125/websocket`). Run it again to update.
 4. Logs: `journalctl -fu dipanel`. The frame: `curl localhost:4218/frame` (the plot UI mirrors it).
