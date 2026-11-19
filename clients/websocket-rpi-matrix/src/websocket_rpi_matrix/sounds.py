@@ -83,11 +83,13 @@ NOKIA = notes((('E5', 150), ('D5', 150), ('FS4', 200), ('GS4', 200), ('REST', 25
                ('D4', 200), ('E4', 200), ('REST', 25), ('B4', 150), ('A4', 150), ('CS4', 200), ('E4', 200),
                ('REST', 10), ('A4', 400)))
 
-# The tunes: a voice per buzzer. The Family Marts' tempos as before: fmart for the short timers, slow
-# for the long ones (apps/timer.py), mid between.
+# The tunes: a voice per buzzer, on the screens with two (the study); elsewhere, and on firmware older than
+# the tunes, the same name plays the melody. The tempos as before: fmart for the short timers, slow for the
+# long ones (apps/timer.py), mid between.
 TUNES: dict[str, list[list[Note]]] = {
-    'fmart.duo': fmart(),
-    'fmart.duo.slow': fmart(1.5),
+    'fmart': fmart(),
+    'fmart.mid': fmart(1.08),
+    'fmart.slow': fmart(1.5),
 }
 
 SOUNDS: dict[str, list[Note]] = {
@@ -99,12 +101,10 @@ SOUNDS: dict[str, list[Note]] = {
     'feed': notes((('C5', 160), ('E5', 160), ('G5', 160), ('REST', 300))) * 2,     # Malow's food, twice
     'nokia': NOKIA,
     'mario': MARIO,
-    'fmart': fmart()[0],
-    'fmart.mid': fmart(1.08)[0],
-    'fmart.slow': fmart(1.5)[0],
-    'fmart.bass': fmart()[1],
-    'fmart2': fmart()[1],                   # the old name of the second voice
     **{name: voices[0] for name, voices in TUNES.items()},
+    'fmart.melody': fmart()[0],             # the melody alone, also on two buzzers
+    'fmart.bass': fmart()[1],               # the second voice as its own melody
+    'fmart2': fmart()[1],                   # its old name
 }
 
 
