@@ -1,3 +1,4 @@
+import os
 import time
 import typer
 import base64
@@ -18,13 +19,8 @@ from discore.imops import apply_gamma
 from ..utils.func import throttle
 from discore.transitions import NumberTransition
 
-target_ip = '10.0.1.214'
+target_ip = os.environ.get('DI_UDP_TARGET', '127.0.0.1')  # the Pico W panel
 target_port = 6002
-
-# 10.0.1.132 => pico-study      28:CD:C1:0C:38:FA 
-# 10.0.1.214 => pico-3dpanel    28:CD:C1:0F:3D:F0 
-# 10.0.1.170 -> pico-salon-a    28:CD:C1:11:78:5F 
-# 10.0.1.140 -> pico-salon-b    28:CD:C1:11:73:09 
 
 udp_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 

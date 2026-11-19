@@ -513,6 +513,7 @@
 
         function DevTab() {
             const [url, setUrl] = useState('')
+            const [go2rtc, setGo2rtc] = useState(kept('go2rtc') || '')  // e.g. http://<ha-host>:1984, kept per browser
             const streams = [['limn-a', 'limn3'], ['limn-b', 'limn4'], ['x2d', 'x2d']]
             return html`<div class="tab">
                 <h2>renderers <${All}/></h2>
@@ -531,9 +532,13 @@
                     <input type="text" placeholder="mjpeg url" value=${url} onInput=${e => setUrl(e.currentTarget.value)}/>
                     <${Btn} onClick=${() => send('set_stream_url', {url})}>set</${Btn}>
                 </div>
-                <div class="bar">${streams.map(([n, src]) => html`
-                    <${Btn} onClick=${() => send('set_stream_url', {url: `http://10.0.1.207:1984/api/stream.mjpeg?src=${src}`})}>${n}</${Btn}>`)}
+                <div class="row">
+                    <input type="text" placeholder="go2rtc base, http://host:1984" value=${go2rtc}
+                        onInput=${e => { setGo2rtc(e.currentTarget.value); kept('go2rtc', e.currentTarget.value) }}/>
                 </div>
+                ${go2rtc && html`<div class="bar">${streams.map(([n, src]) => html`
+                    <${Btn} onClick=${() => send('set_stream_url', {url: `${go2rtc.replace(/\/$/, '')}/api/stream.mjpeg?src=${src}`})}>${n}</${Btn}>`)}
+                </div>`}
             </div>`
         }
 
