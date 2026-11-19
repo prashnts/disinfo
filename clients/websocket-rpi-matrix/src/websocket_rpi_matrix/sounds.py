@@ -1,0 +1,141 @@
+'''disinfo's buzzer sounds, one table for every client: the Pi panels (di_remote.Buzzer), the ESP screens
+(esp-displays lite/sounds.h and esphome-disinfo's modulino_buzzer, made by tools/sounds_h.py) and the web
+page's sound buttons (the server loads this file by its path: no imports beyond the standard library).
+
+A sound is notes of (Hz, ms), 0 Hz a rest. A tune has a voice per buzzer (a Modulino holds one note), for
+the screens with two (the study matrix: 0x1e, 0x1f); the others play its first voice.
+'''
+import math
+
+Note = tuple[int, int]
+
+_SEMITONES = dict(C=-9, D=-7, E=-5, F=-4, G=-2, A=0, B=2)     # from A, in one octave
+
+
+def hz(name: str) -> int:
+    '''A4 = 440 Hz: C#5, Cs5 or CS5, Db5; REST, R or - a rest; a number is Hz.'''
+    return round(_hz(name))
+
+
+def _hz(name: str) -> float:
+    name = name.strip()
+    if name.upper() in ('REST', 'R', '-'):
+        return 0.
+    if name[0].upper() not in _SEMITONES:
+        return float(name)
+    n = _SEMITONES[name[0].upper()]
+    rest = name[1:]
+    if rest[:1] in ('#', 's', 'S'):
+        n, rest = n + 1, rest[1:]
+    elif rest[:1] == 'b':
+        n, rest = n - 1, rest[1:]
+    return 440 * 2 ** ((n + 12 * (int(rest) - 4)) / 12)
+
+
+def notes(seq) -> list[Note]:
+    '''[('E5', 125), ('REST', 25), ..] -> [(659, 125), (0, 25), ..]'''
+    return [(hz(n) if isinstance(n, str) else n, ms) for n, ms in seq]
+
+
+def voice(text: str, octaves: int = 0, scale: float = 1.0) -> list[Note]:
+    '''limn's BUZZ_TUNE voices: "D5:535:65,R:270": each note, how long, then the silence after it.'''
+    out = []
+    for item in text.replace(' ', '').split(','):
+        name, ms, *gap = item.split(':')
+        f = _hz(name) * 2 ** octaves
+        out.append((round(f), round(int(ms) * scale)))
+        if gap and int(gap[0]):
+            out.append((0, round(int(gap[0]) * scale)))
+    return out
+
+
+def tune_text(voices: list[list[Note]]) -> str:
+    '''The ESP screens' /api/tune and sound_tune(): V1=Hz:ms:gap,..&V2=..'''
+    def one(v):
+        items = []
+        for f, ms in v:
+            if f == 0 and items:
+                hz_, ms_, gap = items[-1]
+                items[-1] = (hz_, ms_, gap + ms)
+            else:
+                items.append((f, ms if f else 0, 0 if f else ms))
+        return ','.join(f'{f}:{ms}:{gap}' for f, ms, gap in items)
+    return '&'.join(f'V{i + 1}={one(v)}' for i, v in enumerate(voices))
+
+
+# Family Mart, Taiwan's door chime, from the score (~/limn-shot/nop-tunes, 2026-11-19; limn's _BUZZ_FMART):
+# A major, the lengths from fmart.mid. The melody an octave up (as the user tuned it on limn), the left
+# hand's staccato arpeggios two octaves up: its own melody too (fmart.bass), or both on two buzzers.
+FMART_MELODY = ('D5:535:65,D5:535:65,B4:265:5,Cs5:130:5,D5:670:65,Cs5:265:5,Cs5:265:5,D5:174:5,Cs5:84:5,'
+                'Gs5:174:5,Fs5:1164:65,D5:265:5,D5:265:5,Cs5:130:5,D5:400:65,D5:400:5,Cs5:400:5,B4:265:5,A4:1075:5')
+FMART_BASS = ('D3:270:180,Fs3:270:180,A3:180:120,F3:257:171,A3:257:171,D4:170:114,E3:244:162,Gs3:244:162,'
+              'B3:162:108,Cs4:255:170,Gs3:170:114,F3:170:114,Cs3:85:56,D3:257:171,Fs3:257:171,A3:170:114,'
+              'E3:243:162,Gs3:243:162,R:270,A2:243:162,A2:150:255,A2:80:190')
+
+
+def fmart(scale: float = 1.0) -> list[list[Note]]:
+    return [voice(FMART_MELODY, 1, scale), voice(FMART_BASS, 2, scale)]
+
+
+MARIO = notes((('E5', 125), ('REST', 25), ('E5', 125), ('REST', 125), ('E5', 125), ('REST', 125), ('C5', 125),
+               ('E5', 125), ('REST', 125), ('G5', 125), ('REST', 375), ('G4', 250)))
+NOKIA = notes((('E5', 150), ('D5', 150), ('FS4', 200), ('GS4', 200), ('REST', 25), ('CS5', 150), ('B4', 150),
+               ('D4', 200), ('E4', 200), ('REST', 25), ('B4', 150), ('A4', 150), ('CS4', 200), ('E4', 200),
+               ('REST', 10), ('A4', 400)))
+
+# The tunes: a voice per buzzer. The Family Marts' tempos as before: fmart for the short timers, slow
+# for the long ones (apps/timer.py), mid between.
+TUNES: dict[str, list[list[Note]]] = {
+    'fmart.duo': fmart(),
+    'fmart.duo.slow': fmart(1.5),
+}
+
+SOUNDS: dict[str, list[Note]] = {
+    'boop': notes((('D5', 70), ('REST', 100))),
+    'rest_1s': [(0, 1000)],
+    'encoder': notes((('A5', 10), ('REST', 10))),
+    'encoder-': notes((('D5', 10), ('REST', 10))),
+    'ok': notes((('E5', 125),)),
+    'feed': notes((('C5', 160), ('E5', 160), ('G5', 160), ('REST', 300))) * 2,     # Malow's food, twice
+    'nokia': NOKIA,
+    'mario': MARIO,
+    'fmart': fmart()[0],
+    'fmart.mid': fmart(1.08)[0],
+    'fmart.slow': fmart(1.5)[0],
+    'fmart.bass': fmart()[1],
+    'fmart2': fmart()[1],                   # the old name of the second voice
+    **{name: voices[0] for name, voices in TUNES.items()},
+}
+
+
+def rtttl(name: str) -> str:
+    '''The sound as RTTTL (Nokia ringtones, ESPHome's rtttl:): the tempo that fits its lengths best,
+    each note's length the nearest power-of-two fraction, dotted or not. Gaps under 40 ms go to the note.'''
+    seq = []
+    for f, ms in SOUNDS[name]:
+        if f == 0 and ms < 40 and seq:
+            seq[-1] = (seq[-1][0], seq[-1][1] + ms)
+        else:
+            seq.append((f, ms))
+    fits = [(d, dot) for d in (1, 2, 4, 8, 16, 32) for dot in (False, True)]
+
+    def length(ms, bpm):
+        whole = 240000 / bpm
+        return min(fits, key=lambda x: abs(ms - whole / x[0] * (1.5 if x[1] else 1)))
+
+    def error(bpm):
+        whole = 240000 / bpm
+        return sum(abs(ms - whole / d * (1.5 if dot else 1)) for _, ms in seq for d, dot in [length(ms, bpm)])
+
+    bpm = min(range(60, 400), key=error)
+    items = []
+    for f, ms in seq:
+        d, dot = length(ms, bpm)
+        if f == 0:
+            items.append(f'{d}p{"." if dot else ""}')
+            continue
+        n = round(12 * math.log2(f / 440))                       # semitones from A4
+        letter = ['a', 'a#', 'b', 'c', 'c#', 'd', 'd#', 'e', 'f', 'f#', 'g', 'g#'][n % 12]
+        octave = 4 + (n + 9) // 12
+        items.append(f'{d}{letter}{"." if dot else ""}{octave}')
+    return f'{name.replace(".", "_")}:d=4,o=5,b={bpm}:' + ','.join(items)

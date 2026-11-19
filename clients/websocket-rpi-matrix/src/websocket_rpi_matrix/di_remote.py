@@ -18,7 +18,7 @@ from adafruit_mlx90640 import MLX90640, RefreshRate
 from pydantic import BaseModel
 
 from .modulino.buzzer import ModulinoBuzzer
-from .modulino.rtttl import notes_to_rtttl, rtttl_to_notes
+from .sounds import SOUNDS
 from .libs import sparkfun_da7280 as sf_haptic
 
 _here = Path(__file__).parent / 'tof_bin'
@@ -532,122 +532,6 @@ class Buzzer:
     _stop: bool = False
 
 
-    # RTTTL = {
-    #     'family_mart_1': 'melody:d=4,o=6,b=100:8p,8d5,32p,8d5,32p,16h5,32c#5,4d5,16p,16c#5,16c#5,16d5,32c#5,16g5,4f#5,16p,16d5,16d5,32c#5,8d5,32p,8d5,8c#5,16h5,4a4',
-    #     'family_mart_1': 'melody:d=4,o=6,b=100:8p,8d5,32p,8d5,32p,16h5,32c#5,4d5,16p,16c#5,16c#5,16d5,32c#5,16g5,4f#5,16p,16d5,16d5,32c#5,8d5,32p,8d5,8c#5,16h5,4a4',
-    #     'family_mart_2': 'm2:d=4,o=6,b=80:8p,32d4,16p,32f#5,16p,32a5,32p,32f4,16p,32a5,16p,32d5,32p,32e4,16p,32g#5,16p,32h5,32p,32c5,32p,32g#5,32p,32f4,32p,32c#4,32p,32d4,16p,32f#5,16p,32a5,32p,32e4,16p,32g#5,8p,32a4,16p,32a4,16p,32a4,32p',
-    # }
-
-    MELODIES = {
-        "mario": (
-            ('E5', 125),
-            ('REST', 25),
-            ('E5', 125),
-            ('REST', 125),
-            ('E5', 125),
-            ('REST', 125),
-            ('C5', 125),
-            ('E5', 125),
-            ('REST', 125),
-            ('G5', 125),
-            ('REST', 375),
-            ('G4', 250)
-        ),
-        "nokia": (
-            ('E5', 150),
-            ('D5', 150),
-            ('FS4', 200),
-            ('GS4', 200),
-            ('REST', 25),
-            ('CS5', 150),
-            ('B4', 150),
-            ('D4', 200),
-            ('E4', 200),
-            ('REST', 25),
-            ('B4', 150),
-            ('A4', 150),
-            ('CS4', 200),
-            ('E4', 200),
-            ('REST', 10),
-            ('A4', 400),
-        ),
-        "family_mart": (
-            ('REST', 400),
-            ('D5',   400),
-            ('REST', 50),
-            ('D5',   400),
-            ('REST', 50),
-            ('B5',   200),
-            ('CS5',  100),
-            ('D5',   500),
-            ('REST', 200),
-            ('CS5',  200),
-            ('CS5',  200),
-            ('D5',   133),
-            ('CS5',  66),
-            ('G5',   133),
-            ('FS5',  866),
-            ('REST', 200),
-            ('D5',   200),
-            ('D5',   200),
-            ('CS5',  100),
-            ('D5',   300),
-            ('REST', 100),
-            ('D5',   300),
-            ('CS5',  300),
-            ('B5',   200),
-            ('A4',   800),
-        ),
-        "family_mart_2": (
-            ('REST',    400),
-            ('D4',      100),
-            ('REST',    200),
-            ('FS5',     100),
-            ('REST',    200),
-            ('A5',      100),
-            ('REST',    100),
-            ('F4',      100),
-            ('REST',    200),
-            ('A5',      100),
-            ('REST',    200),
-            ('D5',      100),
-            ('REST',    100), 
-            ('E4',      100),
-            ('REST',    200),
-            ('GS5',     100),
-            ('REST',    200),
-            ('B5',      100),
-            ('REST',    100),
-            ('C5',      100),
-            ('REST',    100), 
-            ('GS5',     100),
-            ('REST',    100),
-            ('F4',      100),
-            ('REST',    100),
-            ('CS4',     100),
-            ('REST',    100),
-            ('D4',      100),
-            ('REST',    200),
-            ('FS5',     100),
-            ('REST',    200),
-            ('A5',      100),
-            ('REST',    100),
-            ('E4',      100),
-            ('REST',    200),
-            ('GS5',     100),
-            ('REST',    400),
-            ('A4',      100),
-            ('REST',    200),
-            ('A4',      100),
-            ('REST',    200),
-            ('A4',      100),
-            ('REST',    100),
-        ),
-    }
-
-    mario = 'smb:d=4,o=5,b=100:16e6,16e6,32p,8e6,16c6,8e6,8g6,8p,8g,8p,8c6,16p,8g,16p,8e,16p,8a,8b,16a#,8a,16g.,16e6,16g6,8a6,16f6,8g6,8e6,16c6,16d6,8b,16p,8c6,16p,8g,16p,8e,16p,8a,8b,16a#,8a,16g.,16e6,16g6,8a6,16f6,8g6,8e6,16c6,16d6,8b,8p,16g6,16f#6,16f6,16d#6,16p,16e6,16p,16g#,16a,16c6,16p,16a,16c6,16d6,8p,16g6,16f#6,16f6,16d#6,16p,16e6,16p,16c7,16p,16c7,16c7,p,16g6,16f#6,16f6,16d#6,16p,16e6,16p,16g#,16a,16c6,16p,16a,16c6,16d6,8p,16d#6,8p,16d6,8p,16c6'
-
-
     def update(self):
         pass    # plays in its own thread (_run): tones block, the sensors and acts don't wait for them
 
@@ -689,35 +573,10 @@ class Buzzer:
             self._wake.set()
 
     def _sound(self, name: str) -> list[tuple[str | int, int]]:
-        def scaled(notes, scale, rest=None):
-            # rest: each rest that long whatever it says (ms). The family mart tunes had theirs as one sensor loop, ~60 ms.
-            return [(n, rest if rest and n == 'REST' else int(d * scale)) for n, d in notes]
-        if name == 'boop':
-            return [('D5', 70), ('REST', 100)]
-        elif name == 'rest_1s':
-            return [('REST', 1000)]
-        elif name == 'encoder':
-            return [('A5', 10), ('REST', 10)]
-        elif name == 'encoder-':
-            return [('D5', 10), ('REST', 10)]
-        elif name == 'ok':
-            return [('E5', 125)]
-        elif name == 'feed':
-            # Malow's food: a rising C E G, twice.
-            return [('C5', 160), ('E5', 160), ('G5', 160), ('REST', 300)] * 2
-        elif name == 'siren':
+        '''sounds.py's table (every client's); a tune's first voice: one buzzer here.'''
+        if name == 'siren':
             return self.generate_siren(440, 880, 4000, 200, 2)
-        elif name == 'nokia':
-            return list(self.MELODIES['nokia'])
-        elif name == 'fmart':
-            return scaled(self.MELODIES['family_mart'], 1.25, rest=60)
-        elif name == 'fmart.mid':
-            return scaled(self.MELODIES['family_mart'], 1.35, rest=60)
-        elif name == 'fmart.slow':
-            return scaled(self.MELODIES['family_mart'], 2, rest=60)
-        elif name == 'fmart2':
-            return scaled(self.MELODIES['family_mart_2'], 1.2, rest=60)
-        return []
+        return list(SOUNDS.get(name, ()))
 
     @classmethod
     def setup(cls, bus: board.I2C, conf: Config, **kwargs):
@@ -731,9 +590,6 @@ class Buzzer:
             # buzz.act('encoder', '_init')
             buzz.act('boop', '_init')
             # buzz.act('encoder', '_init')
-            nrttl = notes_to_rtttl(cls.MELODIES['family_mart'], name="family_mart", default_duration=2**4, default_octave=4, bpm=160, _scale=1.35)
-            # buzzer.play_rtttl(nrttl)
-            # buzzer.play_rtttl(cls.mario)
             return buzz
         except Exception as e:
             print('[Buzzer] Setup failed', str(e))
