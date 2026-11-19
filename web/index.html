@@ -542,6 +542,30 @@
         const mmss = s => { s = Math.abs(Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, '0')
                             return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${String(m).padStart(2, '0')}:${x}` }
 
+        function SoundsTab({scope}) {
+            // sounds.py: a press plays it on the screen picked (here, or the one picked under its frame).
+            // A tune (fmart.duo) is a voice per buzzer where there are two (the study), its melody elsewhere.
+            const [d] = useFetch('/sounds')
+            const [screen, setScreen] = useState(kept('di.sound.screen') || 'distudy')
+            const [open, setOpen] = useState(null)
+            useEffect(() => { if (d?.screens.includes(scope)) setScreen(scope) }, [scope, d])
+            useEffect(() => { kept('di.sound.screen', screen) }, [screen])
+            if (!d) return html`<div class="tab"><small>loading…</small></div>`
+            const play = name => fetch('/sound', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({screen, name})})
+            return html`<div class="tab">
+                <h2>on</h2>
+                <div class="row">${d.screens.map(s => html`<${Btn} on=${screen === s} onClick=${() => setScreen(s)}>${s.replace(/^di/, '')}</${Btn}>`)}</div>
+                <h2>sounds</h2>
+                ${d.sounds.map(s => html`<div class="row">
+                    <${Btn} onClick=${() => play(s.name)}>${s.name}</${Btn}>
+                    <small>${(s.ms / 1000).toFixed(1)} s${d.tunes.includes(s.name) ? ' · two voices' : ''}</small>
+                    <${Btn} on=${open === s.name} onClick=${() => setOpen(open === s.name ? null : s.name)} title="as RTTTL">rtttl</${Btn}>
+                </div>
+                ${open === s.name && html`<code style="word-break: break-all; user-select: all">${s.rtttl}</code>`}`)}
+                <div class="bar"><${Btn} onClick=${() => play('stop')}>stop</${Btn}></div>
+            </div>`
+        }
+
         function TimersTab() {
             // apps/timer.py: the running ones (newest first), a new one, the known ones (the screens' templates).
             const [d, setD] = useState(null)
@@ -681,7 +705,7 @@
             </div>`
         }
 
-        const TABS = {view: ViewTab, sky: SkyTab, radar: RadarTab, shown: ShownTab, cal: CalTab, timers: TimersTab, tof: TofTab, dev: DevTab}
+        const TABS = {view: ViewTab, sky: SkyTab, radar: RadarTab, shown: ShownTab, cal: CalTab, timers: TimersTab, sounds: SoundsTab, tof: TofTab, dev: DevTab}
 
         function Panel() {
             // Scoped by the screen picked (here, or under its frame): 'all' sets every screen, the screens' own go.

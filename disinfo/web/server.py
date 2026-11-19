@@ -459,6 +459,36 @@ async def trigger_remote(rinput: RemoteInput):
     publish('di.pubsub.remote', action=rinput.action, payload=rinput.payload or {})
     return {'status': 'ok'}
 
+def _sounds():
+    '''The buzzers' table (sounds.py in the panels' client): loaded by its path, its package needs a Pi.'''
+    import importlib.util
+    from pathlib import Path
+    path = Path(__file__).parents[2] / 'clients/websocket-rpi-matrix/src/websocket_rpi_matrix/sounds.py'
+    spec = importlib.util.spec_from_file_location('di_sounds', path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+SOUND_SCREENS = ['distudy', 'disalon', 'didial', 'disalon_dial', 'divfd']
+
+@app.get('/sounds')
+async def sounds_list():
+    s = _sounds()
+    return {'screens': SOUND_SCREENS, 'tunes': list(s.TUNES),
+            'sounds': [{'name': n, 'ms': sum(ms for _, ms in notes), 'rtttl': s.rtttl(n)} for n, notes in s.SOUNDS.items()]}
+
+class SoundInput(AppBaseModel):
+    screen: str
+    name: str
+
+@app.post('/sound')
+async def sound_play(i: SoundInput):
+    if i.name != 'stop' and i.name not in _sounds().SOUNDS:
+        raise HTTPException(404, f'no sound {i.name}')
+    publish('di.pubsub.acts', action='act',
+            payload=dict(cmd=['buzzer', i.name, f'web.{time.time():.3f}'], dt=time.monotonic(), dest=i.screen))
+    return {'status': 'ok'}
+
 class TriggerInput(AppBaseModel):
     endpoint: str
 
