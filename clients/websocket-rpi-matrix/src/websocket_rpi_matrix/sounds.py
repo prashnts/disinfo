@@ -76,9 +76,10 @@ def score(text: str, bpm: float, octaves: int = 0, gap: float = .08) -> list[Not
     return _timed([(at, name, n - min(gap, n / 2)) for (name, n), at in zip(items, starts)], bpm, octaves)
 
 
-def duet(top: str, bottom: str, bpm: float, octaves=(1, 2), gap: float = .08) -> list[list[Note]]:
-    '''Two voices, as written an octave or two down: the piezos sing from ~500 Hz, best near 2-4 kHz.'''
-    return [score(top, bpm, octaves[0], gap), score(bottom, bpm, octaves[1], gap)]
+def duet(top: str, bottom: str, bpm: float, octaves=(1, 2), gaps=(.08, .08)) -> list[list[Note]]:
+    '''Two voices, as written an octave or two down: the piezos sing from ~500 Hz, best near 2-4 kHz.
+    gaps: each voice's, in beats (.4: staccato, as fmart's bass).'''
+    return [score(top, bpm, octaves[0], gaps[0]), score(bottom, bpm, octaves[1], gaps[1])]
 
 
 def bells(text: str, bpm: float, octaves: int = 0, ring: float = 2.) -> list[list[Note]]:
@@ -179,6 +180,20 @@ TUNES: dict[str, list[list[Note]]] = {
                         'R:.5 D5 F5:.5 A5 G5:.5 F5:.5 | E5:1.5 C5:.5 E5 D5:.5 C5:.5 |'
                         'B4 B4:.5 C5:.5 D5 E5 | C5 A4 A4:2',
                         ' '.join(f'{a}2:.5 {a}3:.5 ' * 4 + '|' for a in 'EAEADAEA'), 150),
+    # door chimes of our own, fmart's way: a major key, held melody notes, staccato broken chords under
+    'shop': duet('A4 D5 Fs5:2 | E5 D5 E5:2 | Fs5 A5 G5 E5 | Fs5:4 | B4 D5 G5:2 | Fs5 E5 D5:2 | E5 A4 Cs5 E5 | D5:4',
+                 'D3 A3 Fs3 A3 | A2 E3 Cs3 E3 | D3 A3 A2 E3 | D3 A3 Fs3 A3 | G2 D3 B2 D3 | D3 A3 Fs3 A3 |'
+                 'A2 E3 Cs3 E3 | D3 A2 D3:2', 200, gaps=(.08, .4)),
+    'tram': duet('B4 E5 Gs5 | B5:2 Gs5 | A5 Fs5 Ds5 | E5:3 | Cs5 E5 A5 | Gs5:2 E5 | Fs5 B4 Ds5 | E5:3',     # a waltz
+                 'E3 B3 Gs3 | E3 B3 Gs3 | B2 Fs3 A3 | E3 B3 Gs3 | A2 E3 Cs4 | E3 B3 Gs3 | B2 Fs3 A3 | E3:3',
+                 180, gaps=(.08, .4)),
+    'welcome': duet('E5 Cs5 A4 Cs5 | E5:2 R:2 | Fs5 D5 B4 D5 | E5:2 R:2 | A5:1.5 Gs5:.5 Fs5 E5 | D5 Cs5 B4:2 | A4:4',
+                    'R:4 | E4 Cs4 A3 Cs4 | E4:2 R:2 | Fs4 D4 B3 D4 | E4:2 R:2 | Fs4 E4 E4:2 | A3:4',  # echoes a bar late
+                    210, (1, 1), (.08, .3)),
+    'sunny': duet('D5 G5:.5 A5:.5 B5 G5 | A5 Fs5:.5 G5:.5 A5:2 | B5 D6:.5 C6:.5 B5 A5 | G5:2 D5:2 |'
+                  'E5 G5:.5 Fs5:.5 E5 D5 | C5 E5 D5:2 | B4 D5 A4:.5 C5:.5 Fs5 | G5:4',
+                  'G2 D3 B2 D3 | D3 A3 Fs3 A3 | G2 D3 D3 A2 | G2 D3 B2 D3 | C3 G3 E3 G3 | C3 G3 D3 A3 |'
+                  'G2 D3 D3 Fs3 | G2 D3 G2:2', 200, gaps=(.08, .4)),
     'westminster': bells('E4 Gs4 Fs4 B3:2 | E4 Fs4 Gs4 E4:2 | Gs4 E4 Fs4 B3:2 | B3 Fs4 Gs4 E4:4 |'
                          'E3:3 E3:3 E3:3', 84, 2, 2.5),
 }
