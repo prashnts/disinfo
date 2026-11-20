@@ -13,6 +13,9 @@ fingers swiped on the pad, flips through the windows; two fingers tapped go back
 The pad's printed keys, a tap with the pointer away: a phone's digits (1-9 in the left 3 x 3, 0 under the 8) and six
 soft keys, A B C down the right, L and R beside the 0, Y (yellow) in the corner. While they're in use the screen
 labels the soft keys where they sit on the pad. Digits: a timer's minutes (Y starts it), the lights' numbers in Lights.
+
+Sounds, sounds.py's ui.*: the VFD clicks each tap itself (ui.click pointing, ui.key on the keys); here what it
+did: a window opened or closed, a timer started (ok), back, a blank soft key (denied). Home when left alone: quiet.
 '''
 import random
 import time
@@ -176,12 +179,12 @@ def sound(fs: FrameState, st: State, name: str):
 
 def start(fs: FrameState, st: State, secs: int):
     T.start(secs, f'{secs // 60}m', 'timer-outline', fs.config.name)
-    sound(fs, st, 'ok')
+    sound(fs, st, 'ui.ok')
 
 def plus(fs: FrameState, st: State, secs: int):
     if (rs := running(fs)):
         T.shift(rs[0], secs)
-        sound(fs, st, 'encoder')
+        sound(fs, st, 'ui.select')
     else:
         start(fs, st, secs)
 
@@ -189,14 +192,14 @@ def stop(fs: FrameState, st: State):
     # the ringing ones muted, else the soonest one gone
     if not T.mute(T.timers(fs.tick, fs.config.name)) and (rs := running(fs)):
         T.cancel(rs[0].pk)
-    sound(fs, st, 'encoder-')
+    sound(fs, st, 'ui.back')
 
 def switch(fs: FrameState, st: State, i: int):
     ls = toggles()
     if i < len(ls):
         _, e, _, service, _ = ls[i]
         HaWS().call_service(service, target={'entity_id': e.entity_id})
-        sound(fs, st, 'encoder')
+        sound(fs, st, 'ui.select')
 
 def soft(fs: FrameState, st: State) -> dict[str, tuple[str, Callable | None]]:
     '''What the soft keys do now: their label and action.'''
@@ -238,13 +241,13 @@ def key(fs: FrameState, st: State, col: int, row: int):
         if st.view == 'lights':
             switch(fs, st, int(d) - 1 if d != '0' else 9)
         elif (st.entry or d != '0') and len(st.entry) < 3:
-            st.entry += d
-            sound(fs, st, 'encoder')
+            st.entry += d           # its click: the VFD's own (ui.key)
         return
     _, do = soft(fs, st)[SOFT[(col, row)]]
     if do:
         do()
-        sound(fs, st, 'encoder')
+    else:
+        sound(fs, st, 'ui.denied')
 
 def back(fs: FrameState, st: State):
     # two fingers tapped: the number typed gone, else home
@@ -252,7 +255,7 @@ def back(fs: FrameState, st: State):
         st.entry = ''
     else:
         st.view = 'home'
-    sound(fs, st, 'encoder-')
+    sound(fs, st, 'ui.back')
 
 def keypad(fs: FrameState, st: State, img: Image.Image):
     '''The soft keys' labels where they sit on the pad (Y lit: it's yellow there); the number typed, or the lights'
@@ -408,7 +411,6 @@ def gesture(fs: FrameState, st: State, name: str):
     if name in ('left', 'right'):
         i = VIEWS.index(st.view) if st.view in VIEWS else 0
         st.view = VIEWS[(i + (1 if name == 'right' else -1)) % len(VIEWS)]
-        sound(fs, st, 'encoder')
     elif name in ('up', 'down'):
         st.view = 'home'
     elif name == 'near':        # a hand coming: what the keys do, before it taps
@@ -446,6 +448,7 @@ def compose(fs: FrameState) -> Frame:
     st = states.setdefault(fs.config.name, State())
     p, events = pad(fs)
     now = time.monotonic()
+    before = st.view
     for _, kind, payload in events:
         st.since = now
         if kind == 'key':
@@ -462,7 +465,7 @@ def compose(fs: FrameState) -> Frame:
         if st.view == 'home' and p.moved_at > st.home_at:
             st.view = 'desk'
     if st.view != 'home' and now - st.since > IDLE:
-        st.view = 'home'
+        st.view = before = 'home'   # left alone: quietly
 
     shown = T.timers(fs.tick, fs.config.name)
     T.ring(fs, shown)
@@ -486,6 +489,8 @@ def compose(fs: FrameState) -> Frame:
         st.clicks.clear()
         if pointing and not p.local:
             paste(img, POINTER, round(p.x) - 1, round(p.y) - 1)
+    if st.view != before and (st.view in WINDOWS or before in WINDOWS):
+        sound(fs, st, 'ui.open' if st.view in WINDOWS else 'ui.close')
     if st.entry and now - st.keys_at > IDLE:
         st.entry = ''
     if now - st.keys_at < KEYS_S or st.entry:
