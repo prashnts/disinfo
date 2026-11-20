@@ -470,7 +470,8 @@ def _sounds():
     return mod
 
 SOUND_SCREENS = ['distudy', 'disalon', 'didial', 'disalon_dial', 'divfd']
-DUO_SCREENS = ['distudy']       # two buzzers: tunes go as their text (lite plays it, no flash for new ones)
+DUO_SCREENS = ['distudy', 'divfd']     # tunes go as their text (lite, modulino_buzzer: no flash for new ones)
+UI_BY_NAME = ['divfd']                 # its ui.* by name: they cut each other short there
 
 @app.get('/sounds')
 async def sounds_list():
@@ -487,7 +488,8 @@ async def sound_play(i: SoundInput):
     s = _sounds()
     if i.name != 'stop' and i.name not in s.SOUNDS:
         raise HTTPException(404, f'no sound {i.name}')
-    sound = s.tune_text(s.TUNES[i.name]) if i.screen in DUO_SCREENS and i.name in s.TUNES else i.name
+    text = i.screen in DUO_SCREENS and i.name in s.TUNES and not (i.screen in UI_BY_NAME and i.name.startswith('ui.'))
+    sound = s.tune_text(s.TUNES[i.name]) if text else i.name
     publish('di.pubsub.acts', action='act',
             payload=dict(cmd=['buzzer', sound, f'web.{time.time():.3f}'], dt=time.monotonic(), dest=i.screen))
     return {'status': 'ok'}

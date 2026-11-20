@@ -131,6 +131,54 @@ FEED = notes((('C5', 160), ('E5', 160), ('G5', 160), ('REST', 300))) * 2        
 FRERE = ('C4 D4 E4 C4 | C4 D4 E4 C4 | E4 F4 G4:2 | E4 F4 G4:2 |'
          'G4:.5 A4:.5 G4:.5 F4:.5 E4 C4 | G4:.5 A4:.5 G4:.5 F4:.5 E4 C4 | C4 G3 C4:2 | C4 G3 C4:2')
 
+def sweep(f0: float, f1: float, ms: int, step: int = 8) -> list[Note]:
+    '''A slide, f0 to f1 in steps of `step` ms, even in pitch (a PC speaker's zip).'''
+    n = max(2, ms // step)
+    return [(round(f0 * (f1 / f0) ** (k / (n - 1))), step) for k in range(n)]
+
+
+def arp(names: str, ms: int, step: int = 12) -> list[Note]:
+    '''A chord on one buzzer: its notes in turn, `step` ms each, for `ms` (as the 80s sound chips did).'''
+    fs = [hz(n) for n in names.split()]
+    return [(fs[k % len(fs)], step) for k in range(ms // step)]
+
+
+R = lambda ms: [(0, ms)]
+
+# The 90s computer UI (the fridge VFD's theme): square beeps, slides, arpeggios; the second buzzer adds an
+# overtone, the chord's other half, or a clash (errors). The first voice alone still makes sense.
+# Notes down to 6 ms: lite's 1 ms tick is fine, modulino_buzzer needs its fast loop while it plays.
+UI: dict[str, list[list[Note]]] = {
+    'ui.click': [[(2000, 8)], [(4000, 5)]],
+    'ui.key': [[(1400, 12)], [(2800, 6)]],
+    'ui.tick': [[(3200, 6)]],                                           # a scroll step, a hover
+    'ui.tab': [[(2093, 14), (0, 10), (2637, 14)], [(1568, 14), (0, 10), (2093, 14)]],
+    'ui.select': [[(1200, 24), (1800, 36)], R(24) + [(1200, 36)]],
+    'ui.back': [[(1800, 24), (1200, 36)], R(24) + [(900, 36)]],
+    'ui.open': [notes((('C6', 18), ('E6', 18), ('G6', 18), ('C7', 40))), R(18) + notes((('C6', 18), ('E6', 18), ('G6', 40)))],
+    'ui.close': [notes((('C7', 18), ('G6', 18), ('E6', 18), ('C6', 40))), R(18) + notes((('C7', 18), ('G6', 18), ('E6', 40)))],
+    'ui.on': [[(880, 30), (0, 20), (1760, 40)], R(50) + [(1319, 40)]],
+    'ui.off': [[(1760, 30), (0, 20), (880, 40)], [(1319, 30)]],
+    'ui.ok': [notes((('E6', 40), ('A6', 80))), notes((('A5', 40), ('E6', 80)))],
+    'ui.notify': [notes((('G6', 40), ('REST', 30), ('C7', 90))), notes((('E6', 40), ('REST', 30), ('G6', 90)))],
+    'ui.alert': [[(1000, 100), (0, 60)] * 2 + [(1000, 100)], [(1060, 100), (0, 60)] * 2 + [(1060, 100)]],
+    'ui.error': [[(466, 90), (440, 180)], [(494, 90), (466, 180)]],
+    'ui.denied': [[(415, 90), (0, 40), (415, 220)], [(440, 90), (0, 40), (440, 220)]],
+    'ui.beep': [[(1000, 160)]],                                         # POST: all good
+    'ui.drag': [sweep(1200, 1800, 40), sweep(1800, 2700, 40)],
+    'ui.drop': [sweep(1800, 1000, 40), sweep(2700, 1500, 40)],
+    'ui.trash': [sweep(2400, 500, 160, 10) + R(30) + [(320, 40)], sweep(2540, 530, 160, 10)],
+    'ui.zip': [sweep(600, 3000, 120), sweep(300, 1500, 120)],
+    'ui.startup': [sweep(500, 1500, 120) + arp('C6 E6 G6', 240) + notes((('C7', 200),)),
+                   R(120) + notes((('C6', 240), ('G6', 200)))],
+    'ui.shutdown': [arp('C6 E6 G6', 180) + sweep(1500, 400, 240), notes((('C6', 180),)) + sweep(1000, 300, 240)],
+    'ui.chord': [arp('C6 E6', 360), arp('G6 C7', 360)],
+    'ui.sad': [arp('C6 E6', 300, 16) + arp('A5 C6', 300, 16) + arp('Gs5 B5', 400, 16),
+               notes((('A4', 300), ('F4', 300), ('E4', 400)))],
+    'ui.modem': [[(1270, 30), (1070, 30)] * 6 + R(80) + [(2100, 400)] + [(f, 15) for f in (2225, 1270, 2025, 1070) * 12],
+                 R(120) + [(2225, 30), (2025, 30)] * 4 + R(100) + [(1650, 300)] + [(f, 15) for f in (2025, 2225, 1070) * 16]],
+}
+
 # The tunes: a voice per buzzer, on the screens with two (the study); elsewhere, and on firmware older than
 # the tunes, the same name plays the melody. The tempos as before: fmart for the short timers, slow for the
 # long ones (apps/timer.py), mid between.
@@ -210,6 +258,7 @@ TUNES: dict[str, list[list[Note]]] = {
                   'G2 D3 D3 Fs3 | G2 D3 G2:2', 200, gaps=(.08, .4)),
     'westminster': bells('E4 Gs4 Fs4 B3:2 | E4 Fs4 Gs4 E4:2 | Gs4 E4 Fs4 B3:2 | B3 Fs4 Gs4 E4:4 |'
                          'E3:3 E3:3 E3:3', 84, 2, 2.5),
+    **UI,
 }
 
 SOUNDS: dict[str, list[Note]] = {
