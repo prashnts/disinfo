@@ -5,7 +5,7 @@ OBJECTS = {
     'webhooks': ['state', 'state_message'],
     'limn': ['leds', 'lit', 'tools', 'tag'],
     'gcode_macro _K_STATE': ['unlocks'],
-    'gcode_macro _UI': ['prompt', 'demo'],
+    'gcode_macro _UI': ['prompt', 'demo', 'live', 'live_p'],
     'toolhead': ['position', 'axis_minimum', 'axis_maximum', 'homed_axes'],
     'display_status': ['progress', 'message'],
     'print_stats': ['state', 'filename'],
@@ -30,7 +30,7 @@ def source(url: str = 'ws://127.0.0.1:7125/websocket', mr: Moonraker | None = No
     def changed(s: LimnState) -> float:
         lit = s.lit or {}
         pos = tuple(round(v, 2) for v in s.pos) if s.pos else None
-        sig = (repr(s.leds), s.key, pos, s.progress, s.klipper, s.prompt, s.message,
+        sig = (repr(s.leds), s.key, pos, s.progress, s.klipper, s.prompt, s.message, s.phase,
                lit.get('touches'), lit.get('taring'), lit.get('armed'), round((lit.get('grams') or 0) / 20))
         if sig != calm['sig']:
             calm['sig'], calm['at'] = sig, mr.changed_at
@@ -41,13 +41,20 @@ def source(url: str = 'ws://127.0.0.1:7125/websocket', mr: Moonraker | None = No
             return LimnState(klipper='offline')
         unlocks = mr.get('gcode_macro _K_STATE', 'unlocks')
         printing = mr.get('print_stats', 'state') in ('printing', 'paused')
+        phase = mr.get('gcode_macro _UI', 'live') or ''         # a live plot (plot/live.py)
+        live_p = mr.get('gcode_macro _UI', 'live_p')
+        if printing:
+            progress = mr.get('display_status', 'progress')
+        else:
+            progress = max(0.0, live_p if isinstance(live_p, (int, float)) else 0.0) if phase else None
         klipper = mr.get('webhooks', 'state', 'ready') if mr.klippy else 'shutdown'
         s = LimnState(
             leds=mr.get('limn', 'leds') or {},
             key=None if unlocks is None or unlocks < 0 else ('locked' if unlocks == 0 else 'unlocked'),
             pos=_pos(mr.status.get('toolhead', {})),
-            progress=mr.get('display_status', 'progress') if printing else None,
-            printing=printing,
+            progress=progress,
+            printing=printing or bool(phase),
+            phase=phase,
             demo=mr.get('gcode_macro _UI', 'demo'),
             klipper=klipper,
             prompt=bool(mr.get('gcode_macro _UI', 'prompt')),

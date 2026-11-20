@@ -144,3 +144,18 @@ def test_pads_fire_on_hold_and_dock_mode_picks():
     b.update(LimnState(leds=leds, printing=True), 5.0)
     b.update(LimnState(leds=leds, printing=True), 6.0)
     assert sent[-1] == 'DOCK T=43' and b.ui.refused_at == 6.0  # nothing while a plot runs
+
+
+def test_a_live_plot_shows_its_phase():
+    view = LimnView()
+    leds = {'holder_41': 'carried', 'ui_alert': 'ok'}
+    view(LimnState(leds=leds, tools={'41': {'name': 'Micron 01 Red'}}), 0.0)
+    s = LimnState(leds=leds, tools={'41': {'name': 'Micron 01 Red'}}, progress=0.4, printing=True, phase='draw')
+    view(s, 0.5)
+    assert view.ticker and view.ticker[0][0] == 'drawing'
+    assert view._kind(s, leds) == 'plotting'
+    keys = set()
+    for t in np.arange(20, 60, 0.5):
+        view(s, t)
+        keys.add(view.page[0])
+    assert {('pct',), ('phase',)} <= keys

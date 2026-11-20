@@ -15,7 +15,8 @@
                           a touch pad's hold fills it
                        P  the stage, 16 x 7: one page at a time sliding in: the touch pads, messages
                           scrolling by, a tool change, the tag reader, an activity, the carried tool,
-                          its pen and its name, a plot's percent and file; now and then 'limn'
+                          its pen and its name, a plot's percent and file, a live plot's phase;
+                          now and then 'limn'
 
 Calm and unchanged for IDLE_AFTER s, only the sign stays on, dimmed: the panel is on.
 '''
@@ -63,7 +64,8 @@ class LimnState:
     webhooks.state, or 'offline' without Moonraker; prompt: a macro asks for you (_UI); demo:
     _UI's demo count (UI_DEMO); message: M117's; error: Klipper's state message; lit: limn.lit
     (the load cell); tools: limn.tools (holder -> its tag); tag_ok: the carried tool's tag read;
-    job: the file plotting; buttons: the touch pads.'''
+    job: the file plotting; phase: a live plot's (plot/live.py, _UI live), '' none: it plots like a
+    print (the sign, the rail, the slides); buttons: the touch pads.'''
     leds: dict[str, str] = field(default_factory=dict)
     key: str | None = None
     pos: tuple[float, float, float] | None = None
@@ -78,6 +80,7 @@ class LimnState:
     tools: dict = field(default_factory=dict)
     tag_ok: bool = False
     job: str = ''
+    phase: str = ''
     buttons: ButtonsUI | None = None
     changed_at: float = 0.0
 
@@ -155,7 +158,8 @@ class LimnView:
 
     # What happened: the ticker says it once
     def _events(self, s: LimnState, leds: dict, t: float):
-        now = {'message': s.message, 'tag': leds.get('ui_tag'), 'icon': leds.get('ui_icon'), 'job': s.job}
+        now = {'message': s.message, 'tag': leds.get('ui_tag'), 'icon': leds.get('ui_icon'), 'job': s.job,
+               'phase': s.phase}
         seen, self.seen = self.seen, now
         if seen is None:
             return
@@ -165,6 +169,8 @@ class LimnView:
             self.say(S.TAG_SAYS[now['tag']], S.ORANGE if now['tag'] != 'listening' else S.TEAL)
         if now['icon'] != seen['icon'] and now['icon'] in S.SAYS:
             self.say(S.SAYS[now['icon']], S.ICON[now['icon']][1])
+        if s.phase != seen['phase'] and s.phase in S.PHASE_SAYS:
+            self.say(S.PHASE_SAYS[s.phase], S.CYAN)
         if s.job and s.job != seen['job']:
             self.say('plot ' + PurePosixPath(s.job).stem, S.AMBER)
 
@@ -181,6 +187,8 @@ class LimnView:
         if s.prompt:
             return 'prompt'
         kind = leds.get('ui_alert') or 'none'
+        if s.phase and kind in ('none', 'ok', 'ready'):     # a live plot isn't a print to Klipper
+            kind = 'plotting'
         return 'writing' if kind == 'reading' and leds.get('ui_tag') == 'writing' else kind
 
     def _sign_moves(self, kind: str) -> bool:
@@ -440,8 +448,12 @@ class LimnView:
         carried = _carried(leds)
         name = ((s.tools.get(str(carried)) or {}).get('name') or '') if carried else ''
         job = PurePosixPath(s.job).stem
+        phase = S.PHASE_SAYS.get(s.phase, s.phase)
+        if phase and name and s.phase in ('prime', 'xy', 'draw'):
+            phase = f'{phase} {name}'
         if p is not None:
-            slides = [('pct', 5.0)] + ([('job', (text(job).shape[1] + W) / SCROLL)] if job else [])
+            slides = [('pct', 5.0)] + ([('phase', (text(phase).shape[1] + W) / SCROLL)] if phase else [])
+            slides += [('job', (text(job).shape[1] + W) / SCROLL)] if job else []
             slides += [('tool', 4.0)] if carried else []
         elif carried:
             slides = [('tool', 15.0)] + ([('pen', (text(name).shape[1] + W) / SCROLL)] if name else [])
@@ -453,6 +465,7 @@ class LimnView:
             'limn': lambda t: self._words('limn', S.WARM, breathe(t - start, 3.0, 0.0)),
             'pct': lambda t: self._percent(p or 0.0),
             'job': self._scroller(job, S.AMBER, start + SLIDE),
+            'phase': self._scroller(phase, S.CYAN, start + SLIDE),
             'pen': self._scroller(name, S.WARM, start + SLIDE),
             'tool': lambda t: self._tool(carried, leds, s, t),
         }
