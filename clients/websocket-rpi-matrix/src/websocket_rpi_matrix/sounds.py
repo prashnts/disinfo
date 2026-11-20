@@ -117,8 +117,8 @@ FMART_BASS = ('D3:270:180,Fs3:270:180,A3:180:120,F3:257:171,A3:257:171,D4:170:11
               'E3:243:162,Gs3:243:162,R:270,A2:243:162,A2:150:255,A2:80:190')
 
 
-def fmart(scale: float = 1.0) -> list[list[Note]]:
-    return [voice(FMART_MELODY, 1, scale), voice(FMART_BASS, 2, scale)]
+def fmart(scale: float = 1.0, down: int = 0) -> list[list[Note]]:
+    return [voice(FMART_MELODY, 1 - down, scale), voice(FMART_BASS, 2 - down, scale)]
 
 
 MARIO = notes((('E5', 125), ('REST', 25), ('E5', 125), ('REST', 125), ('E5', 125), ('REST', 125), ('C5', 125),
@@ -138,6 +138,20 @@ TUNES: dict[str, list[list[Note]]] = {
     'fmart': fmart(),
     'fmart.mid': fmart(1.08),
     'fmart.slow': fmart(1.5),
+    'fmart.low': fmart(1.08, down=1),       # fmart.mid an octave down
+    # short ones: a second voice for the bell's overtone, a chord, or a clash (errors)
+    'doop': [notes((('G5', 70), ('D5', 110))), notes((('D5', 70), ('G4', 110)))],
+    'ting': [notes((('E7', 90),)), notes((('B7', 35),))],
+    'ding': [notes((('E6', 320),)), notes((('E7', 50), ('REST', 30), ('B6', 60)))],
+    'bingbong': [notes((('G6', 380),)), notes((('REST', 280), ('Eb6', 520)))],
+    'boopboop': [notes((('D5', 70), ('REST', 70), ('D5', 70))), notes((('A5', 70), ('REST', 70), ('Fs5', 70)))],
+    'yay': [notes((('C6', 80), ('E6', 80), ('G6', 160))), notes((('REST', 80), ('C6', 80), ('E6', 160)))],
+    'err': [notes((('A4', 150), ('REST', 70), ('A4', 220))), notes((('Bb4', 150), ('REST', 70), ('Bb4', 220)))],
+    'err.soft': [notes((('E5', 120),)), notes((('F5', 120),))],
+    'nope': [notes((('E5', 160), ('Cs5', 300))), notes((('As4', 160), ('G4', 300)))],          # down, a tritone apart
+    'warn': [notes((('B5', 140), ('F5', 140)) * 3), notes((('F5', 140), ('B4', 140)) * 3)],
+    'fail': [notes((('G5', 160), ('Fs5', 160), ('F5', 160), ('E5', 480))),                      # sad trombone
+             notes((('Cs5', 160), ('C5', 160), ('B4', 160), ('As4', 480)))],
     # the old ones, a voice added (the single buzzers keep them as they were, below)
     'mario': duet('E5 E5 R E5 R C5 E5 R | G5 R:3 G4:2',
                   'D3 D3 R D3 R D3 D3 R | G3 R:3 G2:2', 400),
