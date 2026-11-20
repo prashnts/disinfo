@@ -6,6 +6,7 @@ A sound is notes of (Hz, ms), 0 Hz a rest. A tune has a voice per buzzer (a Modu
 the screens with two (the study matrix: 0x1e, 0x1f); the others play its first voice.
 '''
 import math
+from itertools import accumulate
 
 Note = tuple[int, int]
 
@@ -49,6 +50,48 @@ def voice(text: str, octaves: int = 0, scale: float = 1.0) -> list[Note]:
     return out
 
 
+def _items(text: str) -> list[tuple[str, float]]:
+    return [(name, float(n or 1)) for name, _, n in (i.partition(':') for i in text.replace('|', ' ').split())]
+
+
+def _timed(events, bpm: float, octaves: int) -> list[Note]:
+    '''(at, name, beats) -> notes, rests between; the ms from the beats' times, so voices never drift.'''
+    ms = lambda b: round(b * 60000 / bpm)
+    out, t = [], 0.
+    for at, name, n in events:
+        if not (f := _hz(name) * 2 ** octaves):
+            continue
+        if at > t:
+            out.append((0, ms(at) - ms(t)))
+        out.append((round(f), ms(at + n) - ms(at)))
+        t = at + n
+    return out
+
+
+def score(text: str, bpm: float, octaves: int = 0, gap: float = .08) -> list[Note]:
+    '''A voice in beats: "E4 E4 F4 G4:2 | R:.5 Fs4:1.5": a beat each, :n beats, R a rest, | a bar.
+    Each note goes quiet `gap` beats before the next, so repeated notes stay apart.'''
+    items = _items(text)
+    starts = accumulate((n for _, n in items), initial=0.)
+    return _timed([(at, name, n - min(gap, n / 2)) for (name, n), at in zip(items, starts)], bpm, octaves)
+
+
+def duet(top: str, bottom: str, bpm: float, octaves=(1, 2), gap: float = .08) -> list[list[Note]]:
+    '''Two voices, as written an octave or two down: the piezos sing from ~500 Hz, best near 2-4 kHz.'''
+    return [score(top, bpm, octaves[0], gap), score(bottom, bpm, octaves[1], gap)]
+
+
+def bells(text: str, bpm: float, octaves: int = 0, ring: float = 2.) -> list[list[Note]]:
+    '''A peal: the notes take turns on the two buzzers, each rings on (`ring` beats at least) over the next.'''
+    items = _items(text)
+    starts = list(accumulate((n for _, n in items), initial=0.))
+    events = [[], []]
+    for k, (name, n) in enumerate(items):
+        until = starts[k + 2] - .05 if k + 2 < len(items) else math.inf
+        events[k % 2].append((starts[k], name, min(max(n, ring), until - starts[k])))
+    return [_timed(e, bpm, octaves) for e in events]
+
+
 def tune_text(voices: list[list[Note]]) -> str:
     '''The ESP screens' /api/tune and sound_tune(): V1=Hz:ms:gap,..&V2=..'''
     def one(v):
@@ -83,6 +126,10 @@ NOKIA = notes((('E5', 150), ('D5', 150), ('FS4', 200), ('GS4', 200), ('REST', 25
                ('D4', 200), ('E4', 200), ('REST', 25), ('B4', 150), ('A4', 150), ('CS4', 200), ('E4', 200),
                ('REST', 10), ('A4', 400)))
 
+FEED = notes((('C5', 160), ('E5', 160), ('G5', 160), ('REST', 300))) * 2           # Malow's food, twice
+FRERE = ('C4 D4 E4 C4 | C4 D4 E4 C4 | E4 F4 G4:2 | E4 F4 G4:2 |'
+         'G4:.5 A4:.5 G4:.5 F4:.5 E4 C4 | G4:.5 A4:.5 G4:.5 F4:.5 E4 C4 | C4 G3 C4:2 | C4 G3 C4:2')
+
 # The tunes: a voice per buzzer, on the screens with two (the study); elsewhere, and on firmware older than
 # the tunes, the same name plays the melody. The tempos as before: fmart for the short timers, slow for the
 # long ones (apps/timer.py), mid between.
@@ -90,6 +137,50 @@ TUNES: dict[str, list[list[Note]]] = {
     'fmart': fmart(),
     'fmart.mid': fmart(1.08),
     'fmart.slow': fmart(1.5),
+    # the old ones, a voice added (the single buzzers keep them as they were, below)
+    'mario': duet('E5 E5 R E5 R C5 E5 R | G5 R:3 G4:2',
+                  'D3 D3 R D3 R D3 D3 R | G3 R:3 G2:2', 400),
+    'nokia': duet('E5:.5 D5:.5 Fs4 Gs4 | Cs5:.5 B4:.5 D4 E4 | B4:.5 A4:.5 Cs4 E4 | A4:3',     # Tárrega, Gran Vals
+                  'E3 Gs3 D4 | E3 Gs3 B3 | A3 E4 Cs4 | A3:3', 225, (1, 1)),
+    'feed': [FEED, notes((('E5', 160), ('G5', 160), ('C6', 160), ('REST', 300))) * 2],
+    # public domain: classics, folk, a round, bells
+    'ode': duet('Fs4 Fs4 G4 A4 | A4 G4 Fs4 E4 | D4 D4 E4 Fs4 | Fs4:1.5 E4:.5 E4:2 |'          # Beethoven 9
+                'Fs4 Fs4 G4 A4 | A4 G4 Fs4 E4 | D4 D4 E4 Fs4 | E4:1.5 D4:.5 D4:2 |'
+                'E4 E4 Fs4 D4 | E4 Fs4:.5 G4:.5 Fs4 D4 | E4 Fs4:.5 G4:.5 Fs4 E4 | D4 E4 A3:2 |'
+                'Fs4 Fs4 G4 A4 | A4 G4 Fs4 E4 | D4 D4 E4 Fs4 | E4:1.5 D4:.5 D4:2',
+                'D3 A3 Fs3 A3 | A2 E3 Cs3 E3 | D3 A3 Fs3 A3 | D3 A3 A2 E3 |'
+                'D3 A3 Fs3 A3 | A2 E3 Cs3 E3 | D3 A3 Fs3 A3 | A2 E3 D3:2 |'
+                'A2 E3 Cs3 E3 | D3 A3 Fs3 A3 | A2 E3 Cs3 E3 | G2 D3 A2 Cs3 |'
+                'D3 A3 Fs3 A3 | A2 E3 Cs3 E3 | D3 A3 Fs3 A3 | A2 E3 D3:2', 132, (2, 2)),
+    'frere': duet(FRERE, 'R:8 ' + FRERE, 160, (2, 1)),                                       # a round
+    'canon': duet('Fs5 E5 D5 Cs5 B4 A4 B4 Cs5 | D5 Cs5 B4 A4 G4 Fs4 G4 E4 |'                 # Pachelbel
+                  'D5:.5 Fs5:.5 A5:.5 G5:.5 Fs5:.5 D5:.5 Fs5:.5 E5:.5 D5:.5 B4:.5 D5:.5 A5:.5 G5:.5 B5:.5 A5:.5 G5:.5 |'
+                  'Fs5 E5 D5 Cs5 B4 A4 B4 Cs5 | D5:4',
+                  'D3 A2 B2 Fs2 G2 D2 G2 A2 | D3 A2 B2 Fs2 G2 D2 G2 A2 | D3 A2 B2 Fs2 G2 D2 G2 A2 |'
+                  'D3 A2 B2 Fs2 G2 D2 G2 A2 | D3:4', 76, (1, 2)),
+    'elise': duet('E5 Ds5 | E5 Ds5 E5 B4 D5 C5 | A4:2 R C4 E4 A4 | B4:2 R E4 Gs4 B4 | C5:2 R E4 E5 Ds5 |'  # Beethoven
+                  'E5 Ds5 E5 B4 D5 C5 | A4:2 R C4 E4 A4 | B4:2 R E4 C5 B4 | A4:6',
+                  'R:2 | R:6 | A2 E3 A3 R:3 | E2 E3 Gs3 R:3 | A2 E3 A3 R:3 |'
+                  'R:6 | A2 E3 A3 R:3 | E2 E3 Gs3 R:3 | A2 E3 A3 R:3', 400, (2, 2)),
+    'minuet': duet('D5 G4:.5 A4:.5 B4:.5 C5:.5 | D5 G4 G4 | E5 C5:.5 D5:.5 E5:.5 Fs5:.5 | G5 G4 G4 |'  # Petzold, in G
+                   'C5 D5:.5 C5:.5 B4:.5 A4:.5 | B4 C5:.5 B4:.5 A4:.5 G4:.5 | Fs4 G4:.5 A4:.5 B4:.5 G4:.5 | A4:3 |'
+                   'D5 G4:.5 A4:.5 B4:.5 C5:.5 | D5 G4 G4 | E5 C5:.5 D5:.5 E5:.5 Fs5:.5 | G5 G4 G4 |'
+                   'C5 D5:.5 C5:.5 B4:.5 A4:.5 | B4 C5:.5 B4:.5 A4:.5 G4:.5 | A4 B4:.5 A4:.5 G4:.5 Fs4:.5 | G4:3',
+                   'G3:2 A3 | B3:3 | C4:3 | B3:3 | A3:3 | G3:3 | D4 B3 G3 | D4 D3:.5 C4:.5 B3:.5 A3:.5 |'
+                   'G3:2 A3 | B3:3 | C4:3 | B3:3 | C4:3 | B3 A3 G3 | C4 D4 D3 | G3:2 G2', 132, (2, 2)),
+    'jingle': duet('B4 B4 B4:2 | B4 B4 B4:2 | B4 D5 G4:1.5 A4:.5 | B4:4 | C5 C5 C5:1.5 C5:.5 |'
+                   'C5 B4 B4 B4:.5 B4:.5 | B4 A4 A4 B4 | A4:2 D5:2 | B4 B4 B4:2 | B4 B4 B4:2 |'
+                   'B4 D5 G4:1.5 A4:.5 | B4:4 | C5 C5 C5 C5 | C5 B4 B4 B4:.5 B4:.5 | D5 D5 C5 A4 | G4:4',
+                   'G2 D3 G2 D3 | G2 D3 G2 D3 | G2 D3 G2 D3 | G2 D3 G2 D3 | C3 G2 C3 G2 |'
+                   'G2 D3 G2 D3 | D3 A2 D3 A2 | D3 A2 D3 A2 | G2 D3 G2 D3 | G2 D3 G2 D3 |'
+                   'G2 D3 G2 D3 | G2 D3 G2 D3 | C3 G2 C3 G2 | G2 D3 G2 D3 | D3 A2 D3 A2 | G2 D3 G2:2', 200),
+    'korobeiniki': duet('E5 B4:.5 C5:.5 D5 C5:.5 B4:.5 | A4 A4:.5 C5:.5 E5 D5:.5 C5:.5 |'          # Russian folk
+                        'B4:1.5 C5:.5 D5 E5 | C5 A4 A4:2 |'
+                        'R:.5 D5 F5:.5 A5 G5:.5 F5:.5 | E5:1.5 C5:.5 E5 D5:.5 C5:.5 |'
+                        'B4 B4:.5 C5:.5 D5 E5 | C5 A4 A4:2',
+                        ' '.join(f'{a}2:.5 {a}3:.5 ' * 4 + '|' for a in 'EAEADAEA'), 150),
+    'westminster': bells('E4 Gs4 Fs4 B3:2 | E4 Fs4 Gs4 E4:2 | Gs4 E4 Fs4 B3:2 | B3 Fs4 Gs4 E4:4 |'
+                         'E3:3 E3:3 E3:3', 84, 2, 2.5),
 }
 
 SOUNDS: dict[str, list[Note]] = {
@@ -98,10 +189,10 @@ SOUNDS: dict[str, list[Note]] = {
     'encoder': notes((('A5', 10), ('REST', 10))),
     'encoder-': notes((('D5', 10), ('REST', 10))),
     'ok': notes((('E5', 125),)),
-    'feed': notes((('C5', 160), ('E5', 160), ('G5', 160), ('REST', 300))) * 2,     # Malow's food, twice
-    'nokia': NOKIA,
-    'mario': MARIO,
     **{name: voices[0] for name, voices in TUNES.items()},
+    'feed': FEED,
+    'nokia': NOKIA,             # one buzzer: as they were
+    'mario': MARIO,
     'fmart.melody': fmart()[0],             # the melody alone, also on two buzzers
     'fmart.bass': fmart()[1],               # the second voice as its own melody
     'fmart2': fmart()[1],                   # its old name
