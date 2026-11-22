@@ -5,7 +5,7 @@ OBJECTS = {
     'webhooks': ['state', 'state_message'],
     'limn': ['leds', 'lit', 'tools', 'tag'],
     'gcode_macro _K_STATE': ['unlocks'],
-    'gcode_macro _UI': ['prompt', 'demo', 'live', 'live_p'],
+    'gcode_macro _UI': ['prompt', 'demo', 'live', 'live_p', 'night'],
     'toolhead': ['position', 'axis_minimum', 'axis_maximum', 'homed_axes'],
     'display_status': ['progress', 'message'],
     'print_stats': ['state', 'filename'],
@@ -63,7 +63,8 @@ def source(url: str = 'ws://127.0.0.1:7125/websocket', mr: Moonraker | None = No
             lit=mr.get('limn', 'lit'),
             tools=mr.get('limn', 'tools') or {},
             tag_ok=bool((mr.get('limn', 'tag') or {}).get('ok')),
-            job=(mr.get('print_stats', 'filename') or '') if printing else '')
+            job=(mr.get('print_stats', 'filename') or '') if printing else '',
+            night=bool(mr.get('gcode_macro _UI', 'night')))
         s.changed_at = changed(s)
         return s
     return get

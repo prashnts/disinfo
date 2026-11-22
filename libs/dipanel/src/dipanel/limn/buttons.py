@@ -67,6 +67,12 @@ class Buttons:
             touched = set()
         pad = min(touched) if touched else None
         ui = self.ui
+        if getattr(s, 'night', False):          # night: a touch only wakes limn (its lights), nothing fires
+            if pad is not None and self.pad is None:
+                self.send('WAKE')
+            self.pad, self.done = pad, True
+            ui.pad, ui.hold = None, 0.0
+            return ui
         if pad != self.pad:
             self.pad, self.since, self.done = pad, t, False
             if pad is not None:

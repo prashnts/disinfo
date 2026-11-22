@@ -64,7 +64,7 @@ class LimnState:
     webhooks.state, or 'offline' without Moonraker; prompt: a macro asks for you (_UI); demo:
     _UI's demo count (UI_DEMO); message: M117's; error: Klipper's state message; lit: limn.lit
     (the load cell); tools: limn.tools (holder -> its tag); tag_ok: the carried tool's tag read;
-    job: the file plotting; phase: a live plot's (plot/live.py, _UI live), '' none: it plots like a
+    job: the file plotting; night: lights off (dark); phase: a live plot's (plot/live.py, _UI live), '' none: it plots like a
     print (the sign, the rail, the slides); buttons: the touch pads.'''
     leds: dict[str, str] = field(default_factory=dict)
     key: str | None = None
@@ -83,6 +83,7 @@ class LimnState:
     phase: str = ''
     buttons: ButtonsUI | None = None
     changed_at: float = 0.0
+    night: bool = False                     # _UI.night: limn's lights off (NIGHT / WAKE): the panel dark
 
 
 def _ring_order(a: np.ndarray) -> list[tuple[int, int]]:

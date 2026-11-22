@@ -91,7 +91,7 @@ def main():
     if a.serve:
         from ..serve import FrameServer, Tee
         sink = Tee(sink, FrameServer(port=a.serve))
-    run(LimnView(), source, sink, fps=a.fps)
+    run(LimnView(), source, sink, fps=a.fps, dim=lambda s, t: 0.0 if getattr(s, 'night', False) else 1.0)
 
 
 if __name__ == '__main__':
