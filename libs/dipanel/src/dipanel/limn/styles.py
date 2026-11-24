@@ -192,7 +192,8 @@ SAYS = {'calibrate': 'calibrate', 'probe': 'probe', 'mesh': 'mesh', 'mark': 'mar
         'wipe': 'wipe the sheet', 'wiped': 'hands off', 'paper': 'new sheet'}
 # A live plot's phase (plot/live.py, _UI live): the ticker says it as it starts, a slide keeps it
 PHASE_SAYS = {'start': 'live plot', 'pick': 'pen pick', 'prime': 'priming', 'xy': 'XY on the strip',
-              'draw': 'drawing', 'pause': 'paused', 'swap': 'pen swap', 'home': 'pen home'}
+              'draw': 'drawing', 'dry': 'ink drying', 'pause': 'paused', 'swap': 'pen swap',
+              'home': 'pen home'}
 TAG_SAYS = {'reading': 'reading tag', 'writing': 'writing tag', 'error': 'tag failed',
             'listening': 'hold a pen to the reader', 'scanned': 'into its holder', 'late': 'too late'}
 
