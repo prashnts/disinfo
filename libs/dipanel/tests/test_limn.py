@@ -159,3 +159,30 @@ def test_a_live_plot_shows_its_phase():
         view(s, t)
         keys.add(view.page[0])
     assert {('pct',), ('phase',)} <= keys
+
+
+def test_a_plot_says_its_time_left_at_its_pace():
+    # 2026-11-25 (user): time left as a slide; from the first progress, a mesh's minutes at 0 don't count
+    view = LimnView()
+    leds = {'holder_41': 'carried', 'ui_alert': 'plotting'}
+    at = lambda p, t: view(LimnState(leds=leds, progress=p, printing=True, phase='draw'), t)
+    at(0.0, 0.0)                    # the mesh: 10 min at 0
+    at(1 / 64, 600.0)
+    assert view._left(1 / 64, 600.0) is None
+    at(0.25, 1200.0)                # ~0.23 in 600 s: 0.75 left in ~1920 s
+    assert abs(view._left(0.25, 1200.0) - 600 * 0.75 / (0.25 - 1 / 64)) < 1
+    keys = set()
+    for t in np.arange(1200, 1240, 0.5):
+        at(0.25, t)
+        keys.add(view.page[0])
+    assert ('left',) in keys
+    img, _ = view._clock(1920.0)
+    assert img.sum() > 0
+    assert view._left(None, 1300.0) is None and view.pace is None
+
+
+def test_the_tool_slide_has_the_pen_then_its_digit():
+    view = LimnView()
+    leds = {'holder_41': 'carried'}
+    img, _ = view._tool(41, leds, LimnState(leds=leds, tools={'41': {'color': '#1b1b1b'}}, tag_ok=True), 0.0)
+    assert img[3, 7].sum() > 0 and img[:, 10:15].sum() > img[:, 0:6].sum()

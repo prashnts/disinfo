@@ -125,6 +125,7 @@ class LimnView:
         self.page = (None, None, -1e9)            # key, render, since
         self.prev: Page | None = None
         self.rotation = ((), 0.0)                 # the slides' names, since
+        self.pace = None                          # (t, p): a plot's progress when its clock started
         self.ticker: deque = deque(maxlen=4)      # (text, colour), the head scrolling since tick_at
         self.tick_at = None
         self.seen: dict | None = None             # what the events were last
@@ -446,6 +447,7 @@ class LimnView:
         if icon in S.ICON:
             return ('icon', icon), lambda t: self._icon(icon, _digit(leds), t)
         p = s.progress
+        left = self._left(p, t)
         carried = _carried(leds)
         name = ((s.tools.get(str(carried)) or {}).get('name') or '') if carried else ''
         job = PurePosixPath(s.job).stem
@@ -453,7 +455,8 @@ class LimnView:
         if phase and name and s.phase in ('prime', 'xy', 'draw'):
             phase = f'{phase} {name}'
         if p is not None:
-            slides = [('pct', 5.0)] + ([('phase', (text(phase).shape[1] + W) / SCROLL)] if phase else [])
+            slides = [('pct', 5.0)] + ([('left', 4.0)] if left is not None else [])
+            slides += [('phase', (text(phase).shape[1] + W) / SCROLL)] if phase else []
             slides += [('job', (text(job).shape[1] + W) / SCROLL)] if job else []
             slides += [('tool', 4.0)] if carried else []
         elif carried:
@@ -465,12 +468,26 @@ class LimnView:
             'blank': lambda t: (np.zeros((STAGE_H, W, 3)), False),
             'limn': lambda t: self._words('limn', S.WARM, breathe(t - start, 3.0, 0.0)),
             'pct': lambda t: self._percent(p or 0.0),
+            'left': lambda t: self._clock(left or 0.0),
             'job': self._scroller(job, S.AMBER, start + SLIDE),
             'phase': self._scroller(phase, S.CYAN, start + SLIDE),
             'pen': self._scroller(name, S.WARM, start + SLIDE),
             'tool': lambda t: self._tool(carried, leds, s, t),
         }
         return (slide,), pages[slide]
+
+    def _left(self, p: float | None, t: float) -> float | None:
+        '''Seconds left of a plot at its pace so far: from the first progress past 0 (a live plot's
+        mesh and pick come before), once it has gone 2/64 and a minute. None: no plot, or too soon.'''
+        if p is None:
+            self.pace = None
+            return None
+        if self.pace is None or p < self.pace[1] or (self.pace[1] <= 0 < p):
+            self.pace = (t, p)          # a plot starts, or a new one (its progress went back)
+        t0, p0 = self.pace
+        if p - p0 < 2 / 64 or t - t0 < 60 or p >= 1:
+            return None
+        return (t - t0) * (1 - p) / (p - p0)
 
     def _rotate(self, slides: list[tuple[str, float]], t: float) -> tuple[str, float]:
         '''-> (the slide now, when it started).'''
@@ -514,20 +531,28 @@ class LimnView:
         over(img, small('%'), 13, 2, np.multiply(S.GOLD, 0.6))
         return img, False
 
+    def _clock(self, sec: float) -> tuple[np.ndarray, bool]:
+        '''Time left as h:mm in the small font, centred.'''
+        m = int(round(sec / 60))
+        img = np.zeros((STAGE_H, W, 3))
+        g = small(f'{min(9, m // 60)}:{m % 60:02d}')
+        over(img, g, (W - g.shape[1]) // 2, 1, S.CYAN)
+        return img, False
+
     def _tool(self, tool: int | None, leds: dict, s: LimnState, t: float) -> tuple[np.ndarray, bool]:
         img = np.zeros((STAGE_H, W, 3))
         if tool is None:
             return img, False
         state = leds.get(f'ui_tool_{tool}') or ('carried' if s.tag_ok else 'untagged')
         color, period = S.DIGIT.get(state, (S.WARM, 0))
-        over(img, DIGIT_OF(tool), 1, 0, np.multiply(color, blink(t, period, 0.6) if period else 1.0))
-        # The pen, its ink the tag's colour: a nib at col 8, the body to the edge
+        over(img, DIGIT_OF(tool), 10, 0, np.multiply(color, blink(t, period, 0.6) if period else 1.0))
+        # The pen, its ink the tag's colour: the body from the edge, the nib at col 7 pointing at the digit
         ink = _ink((s.tools.get(str(tool)) or {}).get('color'))
         body = np.multiply(ink, 0.55) if ink is not None else np.multiply(S.AMBER, 0.25)
-        img[2:5, 10:16] = body
-        img[2, 10:16] = img[4, 10:16] = body * 0.6
-        img[3, 9] = np.multiply(S.WARM, 0.5)
-        img[3, 8] = ink if ink is not None else np.multiply(S.AMBER, 0.5)
+        img[2:5, 0:6] = body
+        img[2, 0:6] = img[4, 0:6] = body * 0.6
+        img[3, 6] = np.multiply(S.WARM, 0.5)
+        img[3, 7] = ink if ink is not None else np.multiply(S.AMBER, 0.5)
         return img, bool(period)
 
     def _icon(self, icon: str, digit: tuple[int, str] | None, t: float) -> tuple[np.ndarray, bool]:
