@@ -19,7 +19,7 @@ a WebSocket connection. This connection also allows the display to send some
 information back to the server -- termed `telemetry`. This allows the display to
 feature buttons, sensors, or actuators optionally.
 
-<img src="assets/output-di.gif" alt='Demo' width=350>
+<img src="assets/output-di.webp" alt='Demo' width=350>
 
 <!-- <img src='assets/disinfo-export.gif' alt='Simulated Info Demo' width=400> -->
 

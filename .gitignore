@@ -186,3 +186,9 @@ emulator_config.json
 .fonts_cache/
 # The window's place (HeyWhatsThat's Stellarium export, aviator/skyline.py)
 config/landscape.zip
+
+# Out of git: big media and exports (/models/repo/disinfo-misc)
+*.zip
+*.mp4
+*.mov
+*.raw
