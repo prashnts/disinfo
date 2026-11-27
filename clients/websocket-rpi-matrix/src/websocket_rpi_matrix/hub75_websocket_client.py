@@ -3,6 +3,7 @@ import threading
 import json
 import io
 import base64
+import socket
 import websocket
 
 from collections import deque
@@ -111,8 +112,14 @@ class WebsocketClient:
             on_close=self.on_close,
             on_error=self.on_error)
         
-        # The text frames (v1) are big: websocket-client's utf-8 check, in Python, was most of the desk's CPU.
-        self.ws_thread = threading.Thread(target=self.ws.run_forever, kwargs={'skip_utf8_validation': True}, daemon=True)
+        # High CPU usage on big frames if utf-8 check is on, and link termination catch.
+        kwargs = {
+            'skip_utf8_validation': True,
+            'sockopt': ((socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT, 5000),),
+            'ping_interval': 5,
+            'ping_timeout': 4,
+        }
+        self.ws_thread = threading.Thread(target=self.ws.run_forever, kwargs=kwargs, daemon=True)
         self.ws_thread.start()
     
     def retry_connect(self):
@@ -272,11 +279,9 @@ def main(conf: Config):
             last_telemetry = time.monotonic()
 
         if time.monotonic() - last_ping > (5 if frame else 0.5):
-            # Initial ping and then every 5 seconds, or 0.5s until the first frame arrives.
-            ws.send(telemetry=json.dumps(telemetry), _node=node_id)
             if frame:
-                # let supervisor restart
-                raise RuntimeError()
+                raise RuntimeError('no frame for 5 s')
+            ws.send(telemetry=json.dumps(telemetry), _node=node_id)
 
         t_draw = time.monotonic() - t_start
         delay = max(_tf - t_draw, 0)
