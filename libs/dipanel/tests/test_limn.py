@@ -195,7 +195,7 @@ def test_maintenance_stripes_over_the_top():
     px = LimnView()(LimnState(leds={'ui_alert': 'ok'}, maint='dev', lit=lit), 1.0)[0]
     lit_px = px[:2].sum(axis=2) > 0.05
     assert lit_px.any() and not lit_px.all() and not px[2].any()        # stripes with dark bands, a dark row
-    assert lit_px[0, 0] and lit_px[1, 15] and not lit_px[0, 2] and lit_px[0, 3]   # sharp 45°: 2 on, 1 off
+    assert lit_px[0, 0] and lit_px[1, 14] and not lit_px[0, 1] and not lit_px[0, 2] and lit_px[0, 3]   # 1 on, 2 off
     assert px[0, 0, 1] > px[0, 0, 0]                                   # teal
     assert px[3:7, 14].any() and not px[0:3, 14:].sum(axis=2)[:, :].all()   # the load cell moved under them
     moving = LimnView()(LimnState(maint='dev', motors=True), 1.0)[0]
