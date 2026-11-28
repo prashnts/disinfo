@@ -104,6 +104,21 @@ SCENARIOS: dict[str, list[tuple[float, dict]]] = {
                    buttons=ButtonsUI(mode='dock', pad=5, action='pick', tool=45), **BASE)),
     ],
     'klipper_down': [(6, dict(klipper='shutdown', error="MCU 'lit' shutdown: Timer too close", **BASE))],
+    # maintenance (the ext's maintenance.py): stripes over the top
+    'maint_dev': [(3, dict(leds={**holders(missing=TOOLS), 'ui_alert': 'warn'}, maint='dev', **BASE)),
+                  (3, dict(leds=carried(43, ui_alert='ready'), tag_ok=True, maint='dev', **{**BASE, 'key': 'unlocked'}))],
+    'maint_moving': [(0.5, dict(leds=carried(41, ui_alert='ok'), tag_ok=True, maint='dev', motors=True,
+                                **{**BASE, 'pos': (0.2 + 0.05 * k, 0.5, 0.4)})) for k in range(12)],
+    'maint_warn': [(3, dict(leds=carried(43, 'untagged', ui_alert='warn', ui_tag='error'), maint='dev', **BASE)),
+                   (3, dict(leds={**holders(43, h44='error'), 'ui_tool_44': 'target', 'ui_alert': 'error'},
+                            maint='dev', motors=True, **BASE))],
+    'maint_locked': [(6, dict(leds={**holders(), 'ui_alert': 'ok'}, maint='locked', **{**BASE, 'lit': lit(grams=120.0)}))],
+    'maint_offline': [(3, dict(klipper='error', error="mcu 'lit': unable to connect", maint='offline', **BASE)),
+                      (3, dict(leds={**holders(), 'ui_alert': 'ok'}, maint='offline', **BASE))],
+    'maint_calibrate': [(4, dict(leds=carried(42, ui_icon='probe', ui_alert='working'), tag_ok=True, maint='off',
+                                 calibrating=True, motors=True, **{**BASE, 'lit': lit(armed=True)}))],
+    'maint_sleep': [(4, dict(leds={**holders(missing=(44,)), 'ui_alert': 'warn'}, maint='locked', changed_at=-1e9, **BASE))],
+    'maint_night': [(4, dict(leds={**holders(), 'ui_alert': 'ok'}, maint='dev', night=True, **BASE))],
     'offline': [(6, dict(klipper='offline'))],
 }
 

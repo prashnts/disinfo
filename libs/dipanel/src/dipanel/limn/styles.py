@@ -19,6 +19,7 @@ BLUE = (0.15, 0.32, 1.0)
 CYAN = (0.0, 0.65, 0.75)
 TEAL = (0.0, 0.55, 0.40)
 GREY = (0.22, 0.20, 0.18)
+VIOLET = (0.42, 0.14, 0.95)    # maintenance: motion locked (no other meaning on the panel)
 DIM = (0.05, 0.025, 0.0)        # tracks and ghosts
 
 # The sign, top left, 7 x 6: its shape says how bad, its colour what kind
@@ -226,3 +227,9 @@ DIGIT = {'target': (BLUE, 0), 'carried': (WARM, 0), 'untagged': (AMBER, 0),
 AXES = {'x': (0.25, 0.45, 1.0), 'y': AMBER, 'z': GOLD}
 # The key: the dowel's colour locked, open, unknown
 KEY = {'locked': GOLD, 'unlocked': TEAL, None: GREY}
+
+# Maintenance (limn ext maintenance.py), stripes over the top rows: level -> colour, rows lit (a dark row
+# under them), the stripes' march in px/s (0: still), their level; dev with the motors on is warm amber, pulsing
+MAINT = {'dev': (TEAL, 2, 0.0, 0.6), 'locked': (VIOLET, 2, 1.25, 0.5), 'offline': (RED, 3, 0.0, 0.6)}
+MAINT_MOVING = (1.0, 0.48, 0.04)
+MAINT_SAYS = {'off': 'maintenance off', 'dev': 'dev mode', 'locked': 'motion locked', 'offline': 'parts offline'}

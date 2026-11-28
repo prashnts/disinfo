@@ -186,3 +186,38 @@ def test_the_tool_slide_has_the_pen_then_its_digit():
     leds = {'holder_41': 'carried'}
     img, _ = view._tool(41, leds, LimnState(leds=leds, tools={'41': {'color': '#1b1b1b'}}, tag_ok=True), 0.0)
     assert img[3, 7].sum() > 0 and img[:, 10:15].sum() > img[:, 0:6].sum()
+
+
+def test_maintenance_stripes_over_the_top():
+    lit = {'connected': True, 'grams': 300.0}
+    px = LimnView()(LimnState(leds={'ui_alert': 'ok'}, maint='dev', lit=lit), 1.0)[0]
+    lit_px = px[:2].sum(axis=2) > 0.05
+    assert lit_px.any() and not lit_px.all() and not px[2].any()        # stripes with dark bands, a dark row
+    assert lit_px[0, 0] and lit_px[1, 15] and not lit_px[0, 2]          # sharp 45°: 2 on, 2 off
+    assert px[0, 0, 1] > px[0, 0, 0]                                   # teal
+    assert px[3:7, 14].any() and not px[0:3, 14:].sum(axis=2)[:, :].all()   # the load cell moved under them
+    moving = LimnView()(LimnState(maint='dev', motors=True), 1.0)[0]
+    assert moving[:2, :, 0].max() > moving[:2, :, 2].max()             # amber while the motors are on
+    thick = LimnView()(LimnState(maint='offline', klipper='error'), 1.0)[0]
+    assert thick[:3].any() and not thick[3].any() and not thick[3:6, :7].any()   # 3 rows, no stop sign
+
+
+def test_a_warning_sits_over_the_stripes_in_its_colour():
+    leds = {'ui_alert': 'warn', 'ui_tag': 'error'}       # a bad tag: an explicit warning
+    px = LimnView()(LimnState(leds=leds, maint='locked'), 1.0)[0]
+    assert px[0, 3].any() and not px[0, 2].any() and not px[0, 4].any()    # the apex, its dark ring
+    assert px[0:2, 8:, 0].max() > 3 * px[0:2, 8:, 2].max()                 # the stripes in its amber
+    held = LimnView()(LimnState(leds={'ui_alert': 'warn'}, maint='dev'), 1.0)[0]
+    assert held[0, 0, 1] > held[0, 0, 0] and not held[5, 0].any()          # missing holders: no triangle
+
+
+def test_stripes_stay_asleep_and_at_night():
+    s = LimnState(leds={'ui_alert': 'ok'}, maint='locked', changed_at=-1e9)
+    view = LimnView()
+    for k in range(40):
+        px = view(s, 400 + k / 10)[0]
+    assert px[:2].any() and not px[9:].any()
+    night = LimnView()(LimnState(leds={'ui_alert': 'ok'}, maint='dev', night=True), 1.0)[0]
+    assert 0 < night[:2].max() < 0.3 and not night[2:].any()
+    dark = LimnView()(LimnState(leds={'ui_alert': 'ok'}, night=True), 1.0)[0]
+    assert not dark.any()

@@ -67,6 +67,8 @@ def main():
     ap.add_argument('--fps', type=float, default=30)
     ap.add_argument('--no-buttons', action='store_true', help="don't look for the Touch pHAT")
     ap.add_argument('--serve', type=int, default=4218, help='GET /frame on 127.0.0.1 (0: none), the plot UI mirror')
+    ap.add_argument('--maintenance', default='~/printer_data/config/limn-maintenance.json',
+                    help="the limn ext's maintenance level file (read off the disk: Klipper down too)")
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format='%(levelname)s %(message)s')
     if a.strip:
@@ -78,7 +80,7 @@ def main():
         from ..moonraker import Moonraker
         from .source import OBJECTS, source as moonraker
         mr = Moonraker(a.url, OBJECTS)
-        source = moonraker(mr=mr)
+        source = moonraker(mr=mr, maint_file=a.maintenance)
         if not a.no_buttons:
             source = with_buttons(source, mr.script)
         source = with_demo(source)
@@ -91,7 +93,7 @@ def main():
     if a.serve:
         from ..serve import FrameServer, Tee
         sink = Tee(sink, FrameServer(port=a.serve))
-    run(LimnView(), source, sink, fps=a.fps, dim=lambda s, t: 0.0 if getattr(s, 'night', False) else 1.0)
+    run(LimnView(), source, sink, fps=a.fps)         # night: the view draws it (dark, the stripes dim)
 
 
 if __name__ == '__main__':

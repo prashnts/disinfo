@@ -19,6 +19,24 @@
                           now and then 'limn'
 
 Calm and unchanged for IDLE_AFTER s, only the sign stays on, dimmed: the panel is on.
+
+Maintenance (2026-11-28, the limn ext's maintenance.py; the level from its file, read off the disk):
+stripes over the top rows, above all (styles.MAINT): dev teal, warm amber pulsing while the motors are
+on; locked violet, marching slowly; offline red, thick with rounded ends. A calibration shows as dev.
+Under them the key comes down 2 rows, the load cell's column starts below them, the XYZ dots go to row 7:
+
+    ////////////////      the stripes, 2 rows (offline 3)
+    ////////////////
+    ................      a dark row (over the key's top row)
+    SSSSSSS.KKKKK.LL      S: what the stripes leave of the sign
+    SSSSSSS.KKKKK.LL
+    SSSSSSS.KKKKK.LL
+    ........KKKKK.LL
+    XXXXX.YYYYY.ZZZZ
+
+A warning or stop sign stays where it is, over the stripes with a dark outline round its shape, and the
+stripes take its colour; other signs stay under them. The held warning of missing holders isn't shown
+(the stripes say it), nor offline's down Klipper. Idle and at night the stripes stay on, dimmed.
 '''
 import math
 import time
@@ -50,6 +68,10 @@ TOUCH_SHOW = 0.7            # s the touch arrow shows
 IDLE_AFTER = 300.0          # s calm and unchanged before only the sign stays
 IDLE_LEVEL, IDLE_FADE = 0.5, 1.5
 BUSY_TAG = ('reading', 'writing', 'listening', 'scanned', 'taken', 'late', 'ok')
+NIGHT_LEVEL = 0.25          # the stripes at night (all else dark)
+WARNINGS = {'warn': 'TRIANGLE', 'attention_fast': 'TRIANGLE', 'attention': 'TRIANGLE', 'attention_slow': 'TRIANGLE',
+            'waiting': 'TRIANGLE', 'prompt': 'TRIANGLE', 'drying_1': 'TRIANGLE', 'drying_2': 'TRIANGLE',
+            'drying_3': 'TRIANGLE', 'error_new': 'OCTAGON', 'error': 'OCTAGON', 'down': 'OCTAGON'}
 BUSY = ('busy_approach', 'busy_engage', 'busy_leave', 'working', 'reading', 'writing', 'waiting',
         'prompt', 'success', 'attention_fast', 'attention', 'attention_slow', 'error_new')
 
@@ -84,6 +106,9 @@ class LimnState:
     buttons: ButtonsUI | None = None
     changed_at: float = 0.0
     night: bool = False                     # _UI.night: limn's lights off (NIGHT / WAKE): the panel dark
+    maint: str = 'off'                      # the maintenance level: off, dev, locked, offline
+    calibrating: bool = False               # a calibration runs (limn.maintenance): dev's stripes
+    motors: bool = False                    # a stepper enabled (stepper_enable)
 
 
 def _ring_order(a: np.ndarray) -> list[tuple[int, int]]:
@@ -109,6 +134,48 @@ def _digit(leds: dict) -> tuple[int, str] | None:
     return None
 
 
+def _maint(s: LimnState) -> str | None:
+    '''The stripes' level, None: none.'''
+    return s.maint if s.maint in S.MAINT else ('dev' if s.calibrating else None)
+
+
+def _held_warn(leds: dict) -> bool:
+    '''warn only for missing holders (the persistent one): not a bad tag, not a full sheet.'''
+    return leds.get('ui_tag') != 'error' and leds.get('ui_icon') != 'paper'
+
+
+def _warning_color(kind: str):
+    if WARNINGS.get(kind) == 'OCTAGON':
+        return S.RED
+    if kind.startswith('drying_'):
+        return (S.AMBER, S.ORANGE, S.RED)[int(kind[-1]) - 1]
+    return S.WARN if kind == 'warn' else S.AMBER
+
+
+def _dilate(m: np.ndarray) -> np.ndarray:
+    '''A mask and the ring of pixels round it (8 neighbours).'''
+    p = np.pad(m, 1)
+    out = np.zeros_like(m)
+    for dy in (0, 1, 2):
+        for dx in (0, 1, 2):
+            out = np.maximum(out, p[dy:dy + m.shape[0], dx:dx + m.shape[1]])
+    return out
+
+
+@dataclass
+class Layout:
+    '''Where the key, the load cell's column and the XYZ dots go: under the stripes when there are.'''
+    band: int = 0               # rows the stripes take (their dark row too)
+    key_y: int = 0
+    load_y: int = 0
+    load_h: int = LOAD_H
+    pos_row: int = POS_ROW
+
+    @classmethod
+    def of(cls, band: int) -> 'Layout':
+        return cls(band, 2, band, 7 - band, 7) if band else cls()
+
+
 def _pads_active(b: ButtonsUI | None, t: float) -> bool:
     return bool(b) and (b.pad is not None or b.mode != 'main' or t - b.fired_at < 1.0
                         or t - b.refused_at < 1.0)
@@ -130,13 +197,19 @@ class LimnView:
         self.tick_at = None
         self.seen: dict | None = None             # what the events were last
         self.idle = (False, -1e9)                 # asleep, since
+        self.lay = Layout()
 
     def __call__(self, s: LimnState, t: float | None = None) -> tuple[np.ndarray, bool]:
         t = time.monotonic() if t is None else t
         px = np.zeros((H, W, 3))
         leds = s.leds if s.klipper == 'ready' else {}
+        level = _maint(s)
         self._events(s, leds, t)
-        kind = self._kind(s, leds)
+        kind = self._kind(s, leds, level)
+        self.lay = Layout.of(S.MAINT[level][1] + 1 if level else 0)
+        if s.night:                 # lights off: only the stripes, dim
+            px[0:self.lay.band] = self._stripe_img(level, s, t)[0] * NIGHT_LEVEL if level else 0
+            return np.clip(px, 0, 1), False
         moving = self._sign(px, s, leds, kind, t)
         sign = px[0:6, 0:7].copy()
         moving |= self._key(px, s, t)
@@ -144,7 +217,9 @@ class LimnView:
         moving |= self._pos(px, s)
         moving |= self._rail(px, s, leds, kind, t)
         moving |= self._stage(px, s, leds, t)
-        # Idle: only the sign, dimmed
+        striped = bool(level) and self._stripes(px, s, level, kind, sign, t)
+        moving |= striped
+        # Idle: only the sign (and the stripes), dimmed
         calm = s.klipper == 'ready' and s.progress is None and kind not in BUSY and not _pads_active(s.buttons, t)
         asleep = calm and t - s.changed_at > IDLE_AFTER
         if asleep != self.idle[0]:
@@ -153,15 +228,47 @@ class LimnView:
         f = f if asleep else 1 - f
         if f > 0:
             only = np.zeros_like(px)
-            only[0:6, 0:7] = sign * IDLE_LEVEL
-            px = px * (1 - f) + only * f
-            moving = True if f < 1 else self._sign_moves(kind)
+            only[0:6, 0:7] = px[0:6, 0:7]
+            only[0:self.lay.band] = px[0:self.lay.band]
+            px = px * (1 - f) + only * IDLE_LEVEL * f
+            moving = True if f < 1 else self._sign_moves(kind) or striped
         return np.clip(px, 0, 1), moving
+
+    # Maintenance: the stripes over the top rows (and a warning sign over them)
+    def _stripe_img(self, level: str, s: LimnState, t: float, color=None) -> tuple[np.ndarray, bool]:
+        '''(band x 16 x 3, pulsing): sharp 45° stripes, 2 lit 2 dark, then a dark row.'''
+        base, rows, march, lvl = S.MAINT[level]
+        pulsing = level == 'dev' and s.motors
+        if pulsing:
+            base, lvl = S.MAINT_MOVING, 0.9
+        y, x = np.mgrid[0:rows, 0:W]
+        k = (x + y - int(t * march)) % 4
+        m = (k < 2).astype(float)
+        if rows >= 3:               # thick: the bottom's acute corner dimmed, a rounded end
+            m[-1][k[-1] == 0] = 0.3
+        if pulsing:                 # a pulse along them, every ~2 s
+            c = (t * 14) % (W + 14) - 7
+            m = m * (0.35 + 0.65 * np.exp(-((x - c) / 3.0) ** 2))
+        img = np.zeros((rows + 1, W, 3))
+        img[:rows] = (m * lvl)[..., None] * np.asarray(base if color is None else color, float)
+        return img, pulsing
+
+    def _stripes(self, px, s: LimnState, level: str, kind: str, sign: np.ndarray, t: float) -> bool:
+        shape = WARNINGS.get(kind)
+        img, moving = self._stripe_img(level, s, t, _warning_color(kind) if shape else None)
+        band = img.shape[0]
+        px[0:band] = img
+        if shape:                   # the sign over them, a dark ring round its shape
+            ring = _dilate(np.pad(layer(getattr(S, shape), 'Of!'), ((0, 1), (0, 1))))[:band] > 0
+            top = np.zeros((band, 8, 3))
+            top[:, :7] = sign[:band]
+            px[0:band, 0:8][ring] = top[ring]
+        return moving
 
     # What happened: the ticker says it once
     def _events(self, s: LimnState, leds: dict, t: float):
         now = {'message': s.message, 'tag': leds.get('ui_tag'), 'icon': leds.get('ui_icon'), 'job': s.job,
-               'phase': s.phase}
+               'phase': s.phase, 'maint': s.maint}
         seen, self.seen = self.seen, now
         if seen is None:
             return
@@ -175,20 +282,22 @@ class LimnView:
             self.say(S.PHASE_SAYS[s.phase], S.CYAN)
         if s.job and s.job != seen['job']:
             self.say('plot ' + PurePosixPath(s.job).stem, S.AMBER)
+        if s.maint != seen['maint'] and s.maint in S.MAINT_SAYS:
+            self.say(S.MAINT_SAYS[s.maint], S.MAINT.get(s.maint, (S.WARM,))[0])
 
     def say(self, words: str, color=S.WARM):
         if not self.ticker or self.ticker[-1][0] != words:
             self.ticker.append((words, color))
 
     # The sign
-    def _kind(self, s: LimnState, leds: dict) -> str:
-        if s.klipper == 'offline':
-            return 'offline'
-        if s.klipper != 'ready':
-            return 'down'
+    def _kind(self, s: LimnState, leds: dict, level: str | None = None) -> str:
+        if s.klipper != 'ready':    # offline maintenance: expected, no sign
+            return 'quiet' if level == 'offline' else 'offline' if s.klipper == 'offline' else 'down'
         if s.prompt:
             return 'prompt'
         kind = leds.get('ui_alert') or 'none'
+        if level and kind == 'warn' and _held_warn(leds):
+            kind = 'ok'             # the stripes say it
         if s.phase and kind in ('none', 'ok', 'ready'):     # a live plot isn't a print to Klipper
             kind = 'plotting'
         return 'writing' if kind == 'reading' and leds.get('ui_tag') == 'writing' else kind
@@ -209,7 +318,7 @@ class LimnView:
 
     def _sign_img(self, kind: str | None, s: LimnState, t: float) -> tuple[np.ndarray, bool]:
         img = np.zeros((6, 7, 3))
-        if kind is None:
+        if kind in (None, 'quiet'):
             return img, False
 
         def shape(a, line, fill, mark=None, mark_level=1.0, level=1.0):
@@ -293,7 +402,8 @@ class LimnView:
         self.key = a0, a1, since
         u = ease((t - since) / KEY_TURN)
         angle = a0 + (a1 - a0) * u
-        x0, y0, n = KEY_BOX
+        x0, _, n = KEY_BOX
+        y0 = self.lay.key_y
         x, y = grid(n, n)
         c = n / 2
         img = np.zeros((n, n, 3))
@@ -313,9 +423,9 @@ class LimnView:
 
     # The load cell (limn.lit)
     def _load(self, px, s: LimnState, t: float) -> bool:
-        lit = s.lit
+        lit, y0, lh = s.lit, self.lay.load_y, self.lay.load_h
         if not lit or not lit.get('connected'):
-            px[LOAD_H - 1, LOAD_X:LOAD_X + 2] = np.multiply(S.GREY, 0.3)
+            px[y0 + lh - 1, LOAD_X:LOAD_X + 2] = np.multiply(S.GREY, 0.3)
             return False
         n, held = lit.get('touches'), bool(lit.get('touch'))
         # a new touch: the counter, else the flag's rising edge
@@ -324,27 +434,27 @@ class LimnView:
         self.touches, self.held = n, held
         g = max(0.0, lit.get('grams') or 0.0)
         self.grams += (g - self.grams) * 0.35
-        level = LOAD_H * math.log1p(self.grams / 8) / math.log1p(600 / 8)       # 8 g a pixel up, 600 g full
-        col = np.zeros((LOAD_H, 3))
-        for j in range(LOAD_H):
+        level = lh * math.log1p(self.grams / 8) / math.log1p(600 / 8)       # 600 g full
+        col = np.zeros((lh, 3))
+        for j in range(lh):
             a = min(1.0, max(0.0, level - j))
-            col[LOAD_H - 1 - j] = mix(S.DIM, mix(S.AMBER, S.YELLOW, j / (LOAD_H - 1)), a * 0.85)
+            col[lh - 1 - j] = mix(S.DIM, mix(S.AMBER, S.YELLOW, j / (lh - 1)), a * 0.85)
         if held:
             col[0] = S.WARM
-        elif lit.get('armed') and level < LOAD_H - 1:
+        elif lit.get('armed') and level < lh - 1:
             col[0] = np.multiply(S.BLUE, 0.35)
         taring = bool(lit.get('taring'))
         if taring:
-            pos = (LOAD_H - 1) / 2 * (1 + math.sin(t * 7))
-            for j in range(LOAD_H):
+            pos = (lh - 1) / 2 * (1 + math.sin(t * 7))
+            for j in range(lh):
                 col[j] = mix(col[j], S.GOLD, max(0.0, 1 - abs(j - pos)))
-        px[0:LOAD_H, LOAD_X:LOAD_X + 2] = col[:, None]
+        px[y0:y0 + lh, LOAD_X:LOAD_X + 2] = col[:, None]
         # A touch: an arrow comes down onto the paper (over the gap), then fades
         dt = t - self.touch_at
         if dt < TOUCH_SHOW:
-            y = int(round(-5 + 6 * ease(dt / 0.3)))
+            y = int(round(-5 + lh * ease(dt / 0.3)))
             fade = 1.0 if dt < 0.45 else 1 - (dt - 0.45) / (TOUCH_SHOW - 0.45)
-            region = px[0:LOAD_H, LOAD_X - 1:LOAD_X + 2]
+            region = px[y0:y0 + lh, LOAD_X - 1:LOAD_X + 2]
             region *= 1 - 0.8 * fade
             over(region, S.ARROW, 0, y, S.WARM, fade)
         return taring or dt < TOUCH_SHOW or abs(g - self.grams) > 0.5
@@ -356,7 +466,7 @@ class LimnView:
         for (x0, n), p, axis in zip(POS_TRACKS, s.pos, 'xyz'):
             i = np.arange(n)
             a = np.clip(1 - np.abs(i - min(1.0, max(0.0, p)) * (n - 1)), 0, 1)[:, None]
-            px[POS_ROW, x0:x0 + n] = np.asarray(S.DIM) * 0.6 * (1 - a) + np.multiply(S.AXES[axis], 0.7) * a
+            px[self.lay.pos_row, x0:x0 + n] = np.asarray(S.DIM) * 0.6 * (1 - a) + np.multiply(S.AXES[axis], 0.7) * a
         return False
 
     # The rail: a pad's hold, a plot's progress, else a march while busy; a touch ripples it
@@ -426,8 +536,9 @@ class LimnView:
             return ('pads', b.mode, b.pad), lambda t: self._pads(b, leds, t)
         if s.klipper == 'offline':
             return ('down', 'offline'), self._scroller('no moonraker', S.GREY)
-        if s.klipper != 'ready':
-            return ('down', s.error), self._scroller(s.error or f'klipper {s.klipper}', S.AMBER)
+        if s.klipper != 'ready':        # offline maintenance: expected, said calmly
+            color = np.multiply(S.RED, 0.6) if s.maint == 'offline' else S.AMBER
+            return ('down', s.error), self._scroller(s.error or f'klipper {s.klipper}', color)
         if self.ticker:
             words, color = self.ticker[0]
             if self.tick_at is None:
