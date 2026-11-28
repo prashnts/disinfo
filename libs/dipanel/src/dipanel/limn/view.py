@@ -20,7 +20,8 @@ Maintenance (the limn ext's maintenance.py; the level from its file, read off th
 the top rows and a dark row under them, above all (styles.MAINT): dev teal, warm amber pulsing while
 the motors are on; locked violet, marching slowly; offline red, thick with rounded ends. A calibration
 shows as dev. The load cell's column starts under them. A sign that says something (all but fine,
-ready) is drawn over them, in a dark ring round its shape; a warning or stop turns them its colour.
+ready) is drawn over them, in a dark ring round its shape; a warning or stop turns them its colour; a calm
+one is left out.
 The key, when it acts, over them too. The held warning of missing holders isn't shown (the stripes say
 it), nor offline's down Klipper. Idle and at night the stripes stay on, dimmed.
 '''
@@ -244,7 +245,9 @@ class LimnView:
         img, moving = self._stripe_img(level, s, t, _warning_color(kind) if shape else None)
         band = img.shape[0]
         px[0:band] = img
-        if kind not in CALM:        # the sign over them, a dark ring round its shape
+        if kind in CALM:            # a calm sign says nothing the stripes don't: gone, not cut in half
+            px[band:6, 0:7] = 0
+        else:                       # the sign over them, a dark ring round its shape
             art = getattr(S, shape or 'ROUNDED')
             ring = _dilate(np.pad(layer(art, 'Of!'), ((0, 1), (0, 1))))[:band] > 0
             top = np.zeros((band, 8, 3))

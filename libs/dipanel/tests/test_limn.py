@@ -211,6 +211,7 @@ def test_a_warning_sits_over_the_stripes_in_its_colour():
     assert px[0:2, 8:, 0].max() > 3 * px[0:2, 8:, 2].max()                 # the stripes in its amber
     held = LimnView()(LimnState(leds={'ui_alert': 'warn'}, maint='dev'), 1.0)[0]
     assert held[0, 0, 1] > held[0, 0, 0] and not held[5, 0].any()          # missing holders: no triangle
+    assert not held[3:6, 0:7].any()                                        # nor a calm sign cut in half
 
 
 def test_stripes_stay_asleep_and_at_night():
