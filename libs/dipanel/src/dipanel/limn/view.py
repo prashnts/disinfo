@@ -54,6 +54,7 @@ IDLE_AFTER = 300.0          # s calm and unchanged before only the sign stays
 IDLE_LEVEL, IDLE_FADE = 0.5, 1.5
 BUSY_TAG = ('reading', 'writing', 'listening', 'scanned', 'taken', 'late', 'ok')
 NIGHT_LEVEL = 0.25          # the stripes at night (all else dark)
+STRIPE_ON, STRIPE_GAP = 2, 1    # px lit, px dark along a row (sharp 45°)
 CALM = ('ok', 'none', 'ready', 'quiet')     # signs that stay under the stripes
 WARNINGS = {'warn': 'TRIANGLE', 'attention_fast': 'TRIANGLE', 'attention': 'TRIANGLE', 'attention_slow': 'TRIANGLE',
             'waiting': 'TRIANGLE', 'prompt': 'TRIANGLE', 'drying_1': 'TRIANGLE', 'drying_2': 'TRIANGLE',
@@ -221,14 +222,14 @@ class LimnView:
 
     # Maintenance: the stripes over the top rows (and a warning sign over them)
     def _stripe_img(self, level: str, s: LimnState, t: float, color=None) -> tuple[np.ndarray, bool]:
-        '''(band x 16 x 3, pulsing): sharp 45° stripes, 2 lit 2 dark, then a dark row.'''
+        '''(band x 16 x 3, pulsing): sharp 45° stripes, STRIPE_ON lit STRIPE_GAP dark, then a dark row.'''
         base, rows, march, lvl = S.MAINT[level]
         pulsing = level == 'dev' and s.motors
         if pulsing:
             base, lvl = S.MAINT_MOVING, 0.9
         y, x = np.mgrid[0:rows, 0:W]
-        k = (x + y - int(t * march)) % 4
-        m = (k < 2).astype(float)
+        k = (x + y - int(t * march)) % (STRIPE_ON + STRIPE_GAP)
+        m = (k < STRIPE_ON).astype(float)
         if rows >= 3:               # thick: the bottom's acute corner dimmed, a rounded end
             m[-1][k[-1] == 0] = 0.3
         if pulsing:                 # a pulse along them, every ~2 s
