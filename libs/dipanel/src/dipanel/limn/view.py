@@ -1,42 +1,28 @@
-'''limn's UI on one 16x16 matrix (2026-11-17, v2), a plain matrix, no plate over it:
+'''limn's UI on one 16x16 matrix (v3, 2026-11-28: maintenance stripes, no XYZ row, the rail at the bottom):
 
     SSSSSSS.KKKKK.LL   S  the sign: red octagon stop; filled triangle, the ! dark: yellow a warning,
     SSSSSSS.KKKKK.LL      amber look here / it waits on you; rounded box fine (green), busy (blue,
     SSSSSSS.KKKKK.LL      its edge marching), plotting (it fills)
-    SSSSSSS.KKKKK.LL   K  the key as built: the pinion's dowel in the plate's slot, along it open
-    SSSSSSS.KKKKK.LL      (teal), turned 90° anticlockwise across it locked (gold), grey not known; gone
-                          once unchanged for KEY_REST s, back when it turns
-    SSSSSSS.......LL   L  the head's load cell: force up the columns; an arrow down on a touch, a dot
-    XXXXX.YYYYY.ZZZZ      scanning while it tares, a blue tip armed, warm on top while touching
-    ................   X Y Z  where the head is, a dot on each track (Z: right the nearer the paper)
-    RRRRRRRRRRRRRRRR   H  holders 41-45: warm a pen home, green picked (amber: tag not read),
-    PPPPPPPPPPPPPPPP      blue the change's target, red failed, dim missing, amber to red drying
-    ...                R  the rail: marches while busy, fills with a plot's progress, a touch ripples it,
-                          a touch pad's hold fills it
-                       P  the stage, 16 x 7: one page at a time sliding in: the touch pads, messages
-                          scrolling by, a tool change, the tag reader, an activity, the carried tool,
-                          its pen and its name, a plot's percent and file, a live plot's phase;
-                          now and then 'limn'
+    SSSSSSS.KKKKK.LL   K  the key, only when it acts: the pinion's dowel in the plate's slot, along it
+    SSSSSSS.KKKKK.LL      open (teal), turned 90° anticlockwise across it locked (gold), grey not known;
+    SSSSSSS.......LL      gone KEY_REST s after it turned (not at the start)
+    ..............LL   L  the head's load cell: force up the columns; an arrow down on a touch, a dot
+    ................      scanning while it tares, a blue tip armed, warm on top while touching
+    PPPPPPPPPPPPPPPP   P  the stage, 16 x 7: one page at a time sliding in: the touch pads, messages
+    ...                   scrolling by, a tool change, the tag reader, an activity, the carried tool,
+    PPPPPPPPPPPPPPPP      its pen and its name, a plot's percent and file, a live plot's phase
+    RRRRRRRRRRRRRRRR   R  the rail, the bottom row: marches while busy, fills with a plot's progress, a
+                          touch ripples it, a touch pad's hold fills it
 
 Calm and unchanged for IDLE_AFTER s, only the sign stays on, dimmed: the panel is on.
 
-Maintenance (2026-11-28, the limn ext's maintenance.py; the level from its file, read off the disk):
-stripes over the top rows, above all (styles.MAINT): dev teal, warm amber pulsing while the motors are
-on; locked violet, marching slowly; offline red, thick with rounded ends. A calibration shows as dev.
-Under them the key comes down 2 rows, the load cell's column starts below them, the XYZ dots go to row 7:
-
-    ////////////////      the stripes, 2 rows (offline 3)
-    ////////////////
-    ................      a dark row (over the key's top row)
-    SSSSSSS.KKKKK.LL      S: what the stripes leave of the sign
-    SSSSSSS.KKKKK.LL
-    SSSSSSS.KKKKK.LL
-    ........KKKKK.LL
-    XXXXX.YYYYY.ZZZZ
-
-A warning or stop sign stays where it is, over the stripes with a dark outline round its shape, and the
-stripes take its colour; other signs stay under them. The held warning of missing holders isn't shown
-(the stripes say it), nor offline's down Klipper. Idle and at night the stripes stay on, dimmed.
+Maintenance (the limn ext's maintenance.py; the level from its file, read off the disk): stripes over
+the top rows and a dark row under them, above all (styles.MAINT): dev teal, warm amber pulsing while
+the motors are on; locked violet, marching slowly; offline red, thick with rounded ends. A calibration
+shows as dev. The load cell's column starts under them. A sign that says something (all but fine,
+ready) is drawn over them, in a dark ring round its shape; a warning or stop turns them its colour.
+The key, when it acts, over them too. The held warning of missing holders isn't shown (the stripes say
+it), nor offline's down Klipper. Idle and at night the stripes stay on, dimmed.
 '''
 import math
 import time
@@ -54,21 +40,21 @@ from .draw import arc, blink, breathe, ease, grid, layer, mix, over, segment, sm
 
 W = H = 16
 KEY_BOX = (8, 0, 5)         # x, y, size
-LOAD_X, LOAD_H = 14, 6      # 2 columns
-POS_ROW, RAIL_ROW = 6, 8
-POS_TRACKS = ((0, 5), (6, 5), (12, 4))     # x, length: X, Y, Z
-STAGE_Y, STAGE_H = 9, 7
+LOAD_X, LOAD_END = 14, 7    # 2 columns, down to row 6
+RAIL_ROW = 15
+STAGE_Y, STAGE_H = 8, 7
 TOOLS = (41, 42, 43, 44, 45)
 SLIDE = 0.35                # s a page slides in
 SIGN_FADE = 0.3
 KEY_TURN = 0.8              # s the dowel takes to turn
-KEY_REST, KEY_FADE = 60.0, 2.0     # s a known key shows unchanged, then fades out
+KEY_REST, KEY_FADE = 5.0, 1.0      # s the key shows after it turned, then fades out
 SCROLL = 18.0               # px/s, text going by
 TOUCH_SHOW = 0.7            # s the touch arrow shows
 IDLE_AFTER = 300.0          # s calm and unchanged before only the sign stays
 IDLE_LEVEL, IDLE_FADE = 0.5, 1.5
 BUSY_TAG = ('reading', 'writing', 'listening', 'scanned', 'taken', 'late', 'ok')
 NIGHT_LEVEL = 0.25          # the stripes at night (all else dark)
+CALM = ('ok', 'none', 'ready', 'quiet')     # signs that stay under the stripes
 WARNINGS = {'warn': 'TRIANGLE', 'attention_fast': 'TRIANGLE', 'attention': 'TRIANGLE', 'attention_slow': 'TRIANGLE',
             'waiting': 'TRIANGLE', 'prompt': 'TRIANGLE', 'drying_1': 'TRIANGLE', 'drying_2': 'TRIANGLE',
             'drying_3': 'TRIANGLE', 'error_new': 'OCTAGON', 'error': 'OCTAGON', 'down': 'OCTAGON'}
@@ -164,16 +150,16 @@ def _dilate(m: np.ndarray) -> np.ndarray:
 
 @dataclass
 class Layout:
-    '''Where the key, the load cell's column and the XYZ dots go: under the stripes when there are.'''
-    band: int = 0               # rows the stripes take (their dark row too)
-    key_y: int = 0
-    load_y: int = 0
-    load_h: int = LOAD_H
-    pos_row: int = POS_ROW
+    '''The rows the stripes take (their dark row too): the load cell's column starts under them.'''
+    band: int = 0
 
-    @classmethod
-    def of(cls, band: int) -> 'Layout':
-        return cls(band, 2, band, 7 - band, 7) if band else cls()
+    @property
+    def load_y(self) -> int:
+        return self.band
+
+    @property
+    def load_h(self) -> int:
+        return LOAD_END - self.band
 
 
 def _pads_active(b: ButtonsUI | None, t: float) -> bool:
@@ -206,19 +192,18 @@ class LimnView:
         level = _maint(s)
         self._events(s, leds, t)
         kind = self._kind(s, leds, level)
-        self.lay = Layout.of(S.MAINT[level][1] + 1 if level else 0)
+        self.lay = Layout(S.MAINT[level][1] + 1 if level else 0)
         if s.night:                 # lights off: only the stripes, dim
             px[0:self.lay.band] = self._stripe_img(level, s, t)[0] * NIGHT_LEVEL if level else 0
             return np.clip(px, 0, 1), False
         moving = self._sign(px, s, leds, kind, t)
         sign = px[0:6, 0:7].copy()
-        moving |= self._key(px, s, t)
         moving |= self._load(px, s, t)
-        moving |= self._pos(px, s)
         moving |= self._rail(px, s, leds, kind, t)
         moving |= self._stage(px, s, leds, t)
         striped = bool(level) and self._stripes(px, s, level, kind, sign, t)
         moving |= striped
+        moving |= self._key(px, s, t)           # over all, when it acts
         # Idle: only the sign (and the stripes), dimmed
         calm = s.klipper == 'ready' and s.progress is None and kind not in BUSY and not _pads_active(s.buttons, t)
         asleep = calm and t - s.changed_at > IDLE_AFTER
@@ -258,8 +243,9 @@ class LimnView:
         img, moving = self._stripe_img(level, s, t, _warning_color(kind) if shape else None)
         band = img.shape[0]
         px[0:band] = img
-        if shape:                   # the sign over them, a dark ring round its shape
-            ring = _dilate(np.pad(layer(getattr(S, shape), 'Of!'), ((0, 1), (0, 1))))[:band] > 0
+        if kind not in CALM:        # the sign over them, a dark ring round its shape
+            art = getattr(S, shape or 'ROUNDED')
+            ring = _dilate(np.pad(layer(art, 'Of!'), ((0, 1), (0, 1))))[:band] > 0
             top = np.zeros((band, 8, 3))
             top[:, :7] = sign[:band]
             px[0:band, 0:8][ring] = top[ring]
@@ -394,16 +380,15 @@ class LimnView:
     def _key(self, px, s: LimnState, t: float) -> bool:
         want = {'locked': -90.0, 'unlocked': 0.0}.get(s.key, -45.0)
         a0, a1, since = self.key
-        if a1 is None:          # shown from the start, no turn nor flash
-            a0, a1, since = want, want, t - KEY_TURN - 0.4
+        if a1 is None:          # not shown from the start: only when it turns
+            a0, a1, since = want, want, t - KEY_TURN - KEY_REST - KEY_FADE
         angle = a0 + (a1 - a0) * ease((t - since) / KEY_TURN)
         if want != a1:          # turns from wherever it is
             a0, a1, since = angle, want, t
         self.key = a0, a1, since
         u = ease((t - since) / KEY_TURN)
         angle = a0 + (a1 - a0) * u
-        x0, _, n = KEY_BOX
-        y0 = self.lay.key_y
+        x0, y0, n = KEY_BOX
         x, y = grid(n, n)
         c = n / 2
         img = np.zeros((n, n, 3))
@@ -417,8 +402,11 @@ class LimnView:
         bar = segment(x, y, (c - d[0], c - d[1]), (c + d[0], c + d[1]), 1.0)
         over(img, bar, 0, 0, np.clip(color * (0.8 + 0.6 * flash), 0, 1))
         rest = t - since - KEY_TURN - KEY_REST
-        gone = min(1.0, max(0.0, rest / KEY_FADE)) if s.key else 0.0
-        px[y0:y0 + n, x0:x0 + n] = img * (1 - gone)
+        gone = min(1.0, max(0.0, rest / KEY_FADE))
+        if gone < 1:                # its box, and a dark ring round it over the stripes
+            a = 1 - gone
+            px[y0:min(self.lay.band, y0 + n + 1), x0 - 1:x0 + n + 1] *= 1 - a
+            px[y0:y0 + n, x0:x0 + n] = px[y0:y0 + n, x0:x0 + n] * (1 - a) + img * a
         return u < 1 or flash > 0 or 0 < gone < 1
 
     # The load cell (limn.lit)
@@ -458,16 +446,6 @@ class LimnView:
             region *= 1 - 0.8 * fade
             over(region, S.ARROW, 0, y, S.WARM, fade)
         return taring or dt < TOUCH_SHOW or abs(g - self.grams) > 0.5
-
-    # Where the head is: a dot on each axis' track
-    def _pos(self, px, s: LimnState) -> bool:
-        if s.pos is None:
-            return False
-        for (x0, n), p, axis in zip(POS_TRACKS, s.pos, 'xyz'):
-            i = np.arange(n)
-            a = np.clip(1 - np.abs(i - min(1.0, max(0.0, p)) * (n - 1)), 0, 1)[:, None]
-            px[self.lay.pos_row, x0:x0 + n] = np.asarray(S.DIM) * 0.6 * (1 - a) + np.multiply(S.AXES[axis], 0.7) * a
-        return False
 
     # The rail: a pad's hold, a plot's progress, else a march while busy; a touch ripples it
     def _rail(self, px, s: LimnState, leds: dict, kind: str, t: float) -> bool:

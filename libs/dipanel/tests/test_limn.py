@@ -26,16 +26,18 @@ def test_key_turns_anticlockwise_from_the_slot():
     view = LimnView()
     x, y, n = KEY_BOX
     key = lambda px: px[y:y + n, x:x + n].sum(axis=2)
-    open_ = key(view(LimnState(key='unlocked'), 0.0)[0])
-    view(LimnState(key='locked'), 1.0)
-    mid, moving = view(LimnState(key='locked'), 1.4)
-    locked = key(view(LimnState(key='locked'), 3.0)[0])
+    assert not key(view(LimnState(key='locked'), 0.0)[0]).any()             # not at the start
+    view(LimnState(key='unlocked'), 0.5)
+    open_ = key(view(LimnState(key='unlocked'), 2.0)[0])
+    view(LimnState(key='locked'), 3.0)
+    mid, moving = view(LimnState(key='locked'), 3.4)
+    locked = key(view(LimnState(key='locked'), 5.0)[0])
     assert moving and n == 5
     assert open_[2].sum() > open_[:, 2].sum()               # along the slot (horizontal)
     assert locked[:, 2].sum() > locked[2].sum()             # across it
     assert key(mid)[0, 4] > key(mid)[0, 0]                  # anticlockwise: the right end goes up
-    assert not key(view(LimnState(key='locked'), 70.0)[0]).any()             # at rest: gone
-    assert key(view(LimnState(key='unlocked'), 70.5)[0]).any()               # turns: back
+    assert not key(view(LimnState(key='locked'), 12.0)[0]).any()             # at rest: gone
+    assert key(view(LimnState(key='unlocked'), 12.5)[0]).any()               # turns: back
 
 
 def test_touch_brings_an_arrow_down_and_ripples_the_rail():
