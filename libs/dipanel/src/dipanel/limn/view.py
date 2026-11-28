@@ -21,7 +21,7 @@ the top rows and a dark row under them, above all (styles.MAINT): dev teal, warm
 the motors are on; locked violet, marching slowly; offline red, thick with rounded ends. A calibration
 shows as dev. The load cell's column starts under them. A sign that says something (all but fine,
 ready) is drawn over them, in a dark ring round its shape; a warning or stop turns them its colour; a calm
-one is left out.
+one is left out, a :) on the stage says all is fine. Asleep, the stripes grow to IDLE_ROWS.
 The key, when it acts, over them too. The held warning of missing holders isn't shown (the stripes say
 it), nor offline's down Klipper. Idle and at night the stripes stay on, dimmed.
 '''
@@ -56,6 +56,7 @@ IDLE_LEVEL, IDLE_FADE = 0.5, 1.5
 BUSY_TAG = ('reading', 'writing', 'listening', 'scanned', 'taken', 'late', 'ok')
 NIGHT_LEVEL = 0.25          # the stripes at night (all else dark)
 STRIPE_ON, STRIPE_GAP = 1, 2    # px lit, px dark along a row (sharp 45°)
+IDLE_ROWS = 4               # the stripes' rows while idle (taller: they're all there is)
 CALM = ('ok', 'none', 'ready', 'quiet')     # signs that stay under the stripes
 WARNINGS = {'warn': 'TRIANGLE', 'attention_fast': 'TRIANGLE', 'attention': 'TRIANGLE', 'attention_slow': 'TRIANGLE',
             'waiting': 'TRIANGLE', 'prompt': 'TRIANGLE', 'drying_1': 'TRIANGLE', 'drying_2': 'TRIANGLE',
@@ -186,6 +187,7 @@ class LimnView:
         self.seen: dict | None = None             # what the events were last
         self.idle = (False, -1e9)                 # asleep, since
         self.lay = Layout()
+        self.smile = False
 
     def __call__(self, s: LimnState, t: float | None = None) -> tuple[np.ndarray, bool]:
         t = time.monotonic() if t is None else t
@@ -195,6 +197,7 @@ class LimnView:
         self._events(s, leds, t)
         kind = self._kind(s, leds, level)
         self.lay = Layout(S.MAINT[level][1] + 1 if level else 0)
+        self.smile = bool(level) and kind in ('ok', 'none')     # all fine, the sign under the stripes: :) instead
         if s.night:                 # lights off: only the stripes, dim
             px[0:self.lay.band] = self._stripe_img(level, s, t)[0] * NIGHT_LEVEL if level else 0
             return np.clip(px, 0, 1), False
@@ -215,16 +218,21 @@ class LimnView:
         f = f if asleep else 1 - f
         if f > 0:
             only = np.zeros_like(px)
-            only[0:6, 0:7] = px[0:6, 0:7]
-            only[0:self.lay.band] = px[0:self.lay.band]
+            only[0:6, 0:7] = sign
+            if level:               # taller stripes, the sign over them as awake; all fine: the :)
+                self._stripes(only, s, level, kind, sign, t, rows=max(IDLE_ROWS, S.MAINT[level][1]))
+                if self.smile:
+                    only[STAGE_Y:STAGE_Y + STAGE_H] = self._smile()[0]
             px = px * (1 - f) + only * IDLE_LEVEL * f
             moving = True if f < 1 else self._sign_moves(kind) or striped
         return np.clip(px, 0, 1), moving
 
     # Maintenance: the stripes over the top rows (and a warning sign over them)
-    def _stripe_img(self, level: str, s: LimnState, t: float, color=None) -> tuple[np.ndarray, bool]:
+    def _stripe_img(self, level: str, s: LimnState, t: float, color=None, rows: int | None = None
+                    ) -> tuple[np.ndarray, bool]:
         '''(band x 16 x 3, pulsing): sharp 45° stripes, STRIPE_ON lit STRIPE_GAP dark, then a dark row.'''
-        base, rows, march, lvl = S.MAINT[level]
+        base, own, march, lvl = S.MAINT[level]
+        rows = rows or own
         pulsing = level == 'dev' and s.motors
         if pulsing:
             base, lvl = S.MAINT_MOVING, 0.9
@@ -240,9 +248,10 @@ class LimnView:
         img[:rows] = (m * lvl)[..., None] * np.asarray(base if color is None else color, float)
         return img, pulsing
 
-    def _stripes(self, px, s: LimnState, level: str, kind: str, sign: np.ndarray, t: float) -> bool:
+    def _stripes(self, px, s: LimnState, level: str, kind: str, sign: np.ndarray, t: float,
+                 rows: int | None = None) -> bool:
         shape = WARNINGS.get(kind)
-        img, moving = self._stripe_img(level, s, t, _warning_color(kind) if shape else None)
+        img, moving = self._stripe_img(level, s, t, _warning_color(kind) if shape else None, rows)
         band = img.shape[0]
         px[0:band] = img
         if kind in CALM:            # a calm sign says nothing the stripes don't: gone, not cut in half
@@ -555,10 +564,11 @@ class LimnView:
         elif carried:
             slides = [('tool', 15.0)] + ([('pen', (text(name).shape[1] + W) / SCROLL)] if name else [])
         else:
-            slides = [('blank', 180.0), ('limn', 3.0)]
+            slides = [('smile' if self.smile else 'blank', 180.0), ('limn', 3.0)]
         slide, start = self._rotate(slides, t)
         pages = {
             'blank': lambda t: (np.zeros((STAGE_H, W, 3)), False),
+            'smile': lambda t: self._smile(),
             'limn': lambda t: self._words('limn', S.WARM, breathe(t - start, 3.0, 0.0)),
             'pct': lambda t: self._percent(p or 0.0),
             'left': lambda t: self._clock(left or 0.0),
@@ -613,6 +623,12 @@ class LimnView:
         m = text(words)
         over(img, m, (W - m.shape[1]) // 2, 0, np.multiply(color, level))
         return img, True
+
+    def _smile(self) -> tuple[np.ndarray, bool]:
+        '''All fine, said on the stage when the stripes hide the sign.'''
+        img = np.zeros((STAGE_H, W, 3))
+        over(img, layer(S.SMILE, '#'), (W - S.SMILE.shape[1]) // 2, 1, np.multiply(S.GREEN, 0.45))
+        return img, False
 
     def _percent(self, p: float) -> tuple[np.ndarray, bool]:
         img = np.zeros((STAGE_H, W, 3))

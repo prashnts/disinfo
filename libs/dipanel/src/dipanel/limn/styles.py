@@ -174,6 +174,13 @@ ICONS = {k: art(v) for k, v in {
         .......
         .......''',
 }.items()}
+# All fine while the stripes hide the sign: a :) on the stage
+SMILE = art('''
+    .#...#.
+    .#...#.
+    .......
+    #.....#
+    .#####.''')
 # The load cell's touch: an arrow down onto the paper, 3 x 5
 ARROW = layer(art('''
     .#.

@@ -219,7 +219,10 @@ def test_stripes_stay_asleep_and_at_night():
     view = LimnView()
     for k in range(40):
         px = view(s, 400 + k / 10)[0]
-    assert px[:2].any() and not px[9:].any()
+    assert px[:4].any() and not px[4].any()                     # taller asleep: 4 rows, then the dark one
+    stage = px[STAGE_Y:STAGE_Y + 7]
+    assert stage.any() and stage[..., 1].max() > 2 * stage[..., 0].max()     # all fine: a green :)
+    assert not px[5:STAGE_Y].any() and not px[STAGE_Y + 7:].any()
     night = LimnView()(LimnState(leds={'ui_alert': 'ok'}, maint='dev', night=True), 1.0)[0]
     assert 0 < night[:2].max() < 0.3 and not night[2:].any()
     dark = LimnView()(LimnState(leds={'ui_alert': 'ok'}, night=True), 1.0)[0]
